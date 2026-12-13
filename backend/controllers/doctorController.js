@@ -1,34 +1,54 @@
 const pool = require("../config/db");
 const bcrypt = require("bcrypt");
+const { getCookie, verify } = require("../middleware_auth");
 
 
 const get_doctors = async (req, res) => {
     try {
         const result = await pool.query(`
             SELECT
-                doctor_id,
-                doctor_name,
-                doctor_gender,
-                doctor_phone,
-                doctor_email,
-                doctor_salary,
-                consultation_fee,
-                department_id,
-                specialization_id
-            FROM doctor
-            ORDER BY doctor_id
+                d.doctor_id,
+                d.doctor_name,
+                d.doctor_gender,
+                d.doctor_phone,
+                d.doctor_email,
+                d.doctor_salary,
+                d.consultation_fee,
+                d.department_id,
+                d.specialization_id,
+                drs.assignment_id,
+                drs.room_id,
+                r.room_no,
+                drs.slot_id,
+                ts.day,
+                ts.start_time,
+                ts.end_time
+            FROM doctor d
+            LEFT JOIN LATERAL (
+                SELECT assignment_id, room_id, slot_id
+                FROM doctor_room_slot
+                WHERE doctor_id = d.doctor_id
+                ORDER BY assignment_id
+                LIMIT 1
+            ) drs ON TRUE
+            LEFT JOIN room r ON r.room_id = drs.room_id
+            LEFT JOIN time_slot ts ON ts.slot_id = drs.slot_id
+            ORDER BY d.doctor_id
         `);
 
-        res.json(result.rows);
+        // /doctors is a public reference endpoint (patients browse doctors
+        // before logging in), so it must not expose salaries. Only a logged-in
+        // administrator receives doctor_salary.
+        const session = verify(getCookie(req, 'healix_session'));
+        const isAdmin = session && session.role === 'admin';
+        res.json(isAdmin ? result.rows : result.rows.map(({ doctor_salary, ...publicFields }) => publicFields));
 
     } catch (error) {
         console.error(error);
-
         res.status(500).json({
             message: "Failed to fetch doctors"
         });
     }
-
 };
 
 const get_doctors_By_id = async (req, res) => {
@@ -67,6 +87,7 @@ const get_doctors_By_id = async (req, res) => {
 };
 
 const post_doctors = async (req, res) => {
+    const client = await pool.connect();
     try {
         const {
             doctor_name,
@@ -77,7 +98,9 @@ const post_doctors = async (req, res) => {
             doctor_salary,
             consultation_fee,
             department_id,
-            specialization_id
+            specialization_id,
+            room_id,
+            slot_id
         } = req.body;
 
         if (!doctor_name || !doctor_password) {
@@ -85,13 +108,58 @@ const post_doctors = async (req, res) => {
                 message: "Doctor name and password are required"
             });
         }
+        if (!room_id || !slot_id) {
+            return res.status(400).json({
+                message: "A permanent room and time slot are required when adding a doctor."
+            });
+        }
 
-        const hashedPassword = await bcrypt.hash(
-            doctor_password,
-            10
-        );
+        await client.query('BEGIN');
 
-        const result = await pool.query(`
+        // Lock the selected time-slot row so simultaneous admin assignments
+        // cannot both pass the availability check for the same slot.
+        const slotCheck = await client.query(`
+            SELECT slot_id, day, start_time, end_time
+            FROM time_slot
+            WHERE slot_id = $1
+            FOR UPDATE
+        `, [slot_id]);
+        if (!slotCheck.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ message: 'Selected time slot was not found.' });
+        }
+
+        const roomCheck = await client.query(`
+            SELECT room_id, room_no
+            FROM room
+            WHERE room_id = $1
+            FOR UPDATE
+        `, [room_id]);
+        if (!roomCheck.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ message: 'Selected room was not found.' });
+        }
+
+        // One room + one time slot belongs to only one doctor.
+        const occupied = await client.query(`
+            SELECT d.doctor_name
+            FROM doctor_room_slot drs
+            JOIN doctor d ON d.doctor_id = drs.doctor_id
+            WHERE drs.room_id = $1
+              AND drs.slot_id = $2
+            LIMIT 1
+            FOR UPDATE OF drs
+        `, [room_id, slot_id]);
+        if (occupied.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                message: `This room and time slot is already assigned to Dr. ${occupied.rows[0].doctor_name}. Please choose another available slot.`
+            });
+        }
+
+        const hashedPassword = await bcrypt.hash(doctor_password, 10);
+
+        const result = await client.query(`
             INSERT INTO doctor
             (
                 doctor_name,
@@ -127,20 +195,46 @@ const post_doctors = async (req, res) => {
             specialization_id
         ]);
 
-        res.status(201).json(result.rows[0]);
+        const doctor = result.rows[0];
+        const assignment = await client.query(`
+            INSERT INTO doctor_room_slot (doctor_id, room_id, slot_id)
+            VALUES ($1, $2, $3)
+            RETURNING assignment_id, doctor_id, room_id, slot_id
+        `, [doctor.doctor_id, room_id, slot_id]);
+
+        await client.query('COMMIT');
+
+        res.status(201).json({
+            ...doctor,
+            assignment_id: assignment.rows[0].assignment_id,
+            room_id: assignment.rows[0].room_id,
+            slot_id: assignment.rows[0].slot_id
+        });
 
     } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
         console.error(error);
 
         const msg = error.message || '';
-        res.status(msg.includes('different department') || msg.includes('Phone number') || error.code === '23505' ? 409 : 500).json({
-            message: msg.includes('different department') ? msg : msg.includes('Phone number') ? 'This phone number is already registered. Please use a different phone number.' : 'Failed to create doctor'
+        res.status(
+            msg.includes('different department') ||
+            msg.includes('Phone number') ||
+            msg.includes('already assigned') ||
+            error.code === '23505' ? 409 : 500
+        ).json({
+            message: msg.includes('different department') ? msg
+                : msg.includes('Phone number') ? 'This phone number is already registered. Please use a different phone number.'
+                : msg.includes('already assigned') ? msg
+                : error.code === '23505' ? 'This doctor or schedule assignment already exists.'
+                : 'Failed to create doctor'
         });
+    } finally {
+        client.release();
     }
-
 };
 
 const put_doctors_By_id = async (req, res) => {
+    const client = await pool.connect();
     try {
         const {
             doctor_name,
@@ -151,14 +245,26 @@ const put_doctors_By_id = async (req, res) => {
             doctor_salary,
             consultation_fee,
             department_id,
-            specialization_id
+            specialization_id,
+            room_id,
+            slot_id
         } = req.body;
 
         const hashedPassword = doctor_password
             ? await bcrypt.hash(doctor_password, 10)
             : null;
 
-        const result = await pool.query(`
+        await client.query('BEGIN');
+
+        const existing = await client.query(`
+            SELECT doctor_id FROM doctor WHERE doctor_id=$1 FOR UPDATE
+        `, [req.params.id]);
+        if (!existing.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ message: 'Doctor not found' });
+        }
+
+        const result = await client.query(`
             UPDATE doctor
             SET
                 doctor_name = $1,
@@ -194,52 +300,152 @@ const put_doctors_By_id = async (req, res) => {
             req.params.id
         ]);
 
-        if (result.rows.length === 0) {
-            return res.status(404).json({
-                message: "Doctor not found"
-            });
+        // If schedule fields are supplied, keep the doctor's permanent
+        // assignment synchronized with the edit form.
+        if (room_id && slot_id) {
+            const slotCheck = await client.query(`
+                SELECT slot_id FROM time_slot WHERE slot_id=$1 FOR UPDATE
+            `, [slot_id]);
+            if (!slotCheck.rows.length) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ message: 'Selected time slot was not found.' });
+            }
+            const roomCheck = await client.query(`
+                SELECT room_id FROM room WHERE room_id=$1 FOR UPDATE
+            `, [room_id]);
+            if (!roomCheck.rows.length) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ message: 'Selected room was not found.' });
+            }
+
+            const occupied = await client.query(`
+                SELECT drs.assignment_id, d.doctor_name
+                FROM doctor_room_slot drs
+                JOIN doctor d ON d.doctor_id=drs.doctor_id
+                WHERE drs.room_id=$1
+                  AND drs.slot_id=$2
+                  AND drs.doctor_id<>$3
+                LIMIT 1
+                FOR UPDATE OF drs
+            `, [room_id, slot_id, req.params.id]);
+            if (occupied.rows.length) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({
+                    message: `This room and time slot is already assigned to Dr. ${occupied.rows[0].doctor_name}. Please choose another available slot.`
+                });
+            }
+
+            const currentAssignment = await client.query(`
+                SELECT assignment_id
+                FROM doctor_room_slot
+                WHERE doctor_id=$1
+                ORDER BY assignment_id
+                LIMIT 1
+                FOR UPDATE
+            `, [req.params.id]);
+
+            if (currentAssignment.rows.length) {
+                await client.query(`
+                    UPDATE doctor_room_slot
+                    SET room_id=$1, slot_id=$2
+                    WHERE assignment_id=$3
+                `, [room_id, slot_id, currentAssignment.rows[0].assignment_id]);
+            } else {
+                await client.query(`
+                    INSERT INTO doctor_room_slot (doctor_id, room_id, slot_id)
+                    VALUES ($1,$2,$3)
+                `, [req.params.id, room_id, slot_id]);
+            }
         }
 
+        await client.query('COMMIT');
         res.json(result.rows[0]);
 
     } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
         console.error(error);
-
         const msg = error.message || '';
-        res.status(msg.includes('different department') || msg.includes('Phone number') || error.code === '23505' ? 409 : 500).json({
-            message: msg.includes('different department') ? msg : msg.includes('Phone number') ? 'This phone number is already registered. Please use a different phone number.' : 'Failed to update doctor'
+        res.status(
+            msg.includes('different department') ||
+            msg.includes('Phone number') ||
+            msg.includes('already assigned') ||
+            error.code === '23505' ? 409 : 500
+        ).json({
+            message: msg.includes('different department') ? msg
+                : msg.includes('Phone number') ? 'This phone number is already registered. Please use a different phone number.'
+                : msg.includes('already assigned') ? msg
+                : error.code === '23505' ? 'This doctor or schedule assignment already exists.'
+                : 'Failed to update doctor'
         });
+    } finally {
+        client.release();
     }
-
 };
 
 const delete_doctors_By_id = async (req, res) => {
+    const client = await pool.connect();
     try {
-        const result = await pool.query(`
-            DELETE FROM doctor
-            WHERE doctor_id = $1
-            RETURNING doctor_id, doctor_name
-        `, [req.params.id]);
+        const doctorId = Number(req.params.id);
+        if (!Number.isInteger(doctorId) || doctorId <= 0) {
+            return res.status(400).json({ message: 'Invalid doctor id' });
+        }
 
-        if (result.rows.length === 0) {
-            return res.status(404).json({
-                message: "Doctor not found"
+        await client.query('BEGIN');
+        const doctor = await client.query(`
+            SELECT doctor_id, doctor_name
+            FROM doctor
+            WHERE doctor_id = $1
+            FOR UPDATE
+        `, [doctorId]);
+        if (!doctor.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ message: 'Doctor not found' });
+        }
+
+        const refs = await client.query(`
+            SELECT
+              (SELECT COUNT(*) FROM doctor_room_slot WHERE doctor_id=$1) AS room_slots,
+              (SELECT COUNT(*) FROM appointment a JOIN doctor_room_slot d ON d.assignment_id=a.assignment_id WHERE d.doctor_id=$1) AS appointments,
+              (SELECT COUNT(*) FROM surgery WHERE doctor_id=$1) AS surgeries,
+              (SELECT COUNT(*) FROM visit_lab_suggestion WHERE doctor_id=$1) AS lab_suggestions,
+              (SELECT COUNT(*) FROM visit_admission_suggestion WHERE doctor_id=$1) AS admission_suggestions
+        `, [doctorId]);
+        const r = refs.rows[0];
+        const labels = [];
+        if (+r.appointments) labels.push(`${r.appointments} appointment(s)`);
+        if (+r.surgeries) labels.push(`${r.surgeries} surgery record(s)`);
+        if (+r.lab_suggestions) labels.push(`${r.lab_suggestions} lab recommendation(s)`);
+        if (+r.admission_suggestions) labels.push(`${r.admission_suggestions} admission recommendation(s)`);
+
+        // An unused doctor may safely be deleted after releasing their
+        // permanent room/time-slot assignments. Clinical history is never
+        // cascaded away.
+        if (labels.length) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                message: `Doctor cannot be deleted because clinical history exists: ${labels.join(', ')}. Preserve the records instead of deleting the doctor.`,
+                dependencies: r
             });
         }
 
-        res.json({
-            message: "Doctor deleted successfully",
-            doctor: result.rows[0]
-        });
-
+        await client.query(`DELETE FROM doctor_room_slot WHERE doctor_id=$1`, [doctorId]);
+        const result = await client.query(`
+            DELETE FROM doctor WHERE doctor_id=$1
+            RETURNING doctor_id, doctor_name
+        `, [doctorId]);
+        await client.query('COMMIT');
+        return res.json({ message: 'Doctor deleted successfully', doctor: result.rows[0] });
     } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
         console.error(error);
-
-        res.status(500).json({
-            message: "Failed to delete doctor"
+        return res.status(error.code === '23503' ? 409 : 500).json({
+            message: error.code === '23503'
+                ? 'Doctor cannot be deleted because another hospital record still references this doctor.'
+                : 'Failed to delete doctor'
         });
+    } finally {
+        client.release();
     }
-
 };
 
 const get_doctors_By_id_appointments = async (req, res) => {
@@ -251,6 +457,11 @@ const get_doctors_By_id_appointments = async (req, res) => {
                 a.appointment_id,
                 a.appointment_date,
                 a.status,
+                a.queue_number,
+                a.visit_start_time,
+                a.visit_end_time,
+                a.completed_at,
+                d.consultation_fee,
 
                 p.patient_id,
                 p.patient_name,

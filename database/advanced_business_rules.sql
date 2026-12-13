@@ -1,5 +1,4 @@
--- HEALIX ADVANCED DATABASE BUSINESS RULES (FIXED)
--- PostgreSQL. Run after 07_upgrade.sql.
+
 
 CREATE OR REPLACE FUNCTION validate_patient_age_for_surgery() RETURNS trigger LANGUAGE plpgsql AS $$ 
 DECLARE v_dob date; 

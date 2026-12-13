@@ -1,11 +1,14 @@
-const router = require("express").Router();
-const controller = require("../controllers/appointmentController");
-
-router.get("/appointments", controller.get_appointments);
-router.get("/appointments/:id", controller.get_appointments_By_id);
-router.post("/appointments", controller.post_appointments);
-router.put("/appointments/:id", controller.put_appointments_By_id);
-router.post("/appointments/:id/complete", controller.complete_appointment);
-router.delete("/appointments/:id", controller.delete_appointments_By_id);
-
+const router = require('express').Router();
+const controller = require('../controllers/appointmentController');
+router.get('/appointments', controller.get_appointments);
+router.get('/appointments/:id', controller.get_appointments_By_id);
+router.post('/appointments', controller.post_appointments);
+router.get('/appointment-capacity', controller.get_schedule_capacity);
+router.put('/appointments/:id', controller.put_appointments_By_id);
+router.post('/appointments/:id/complete', controller.complete_appointment);
+router.post('/appointments/:id/complete-visit', controller.complete_visit);
+router.delete('/appointments/:id', controller.delete_appointments_By_id);
+router.get('/patients/:id/recommendations', controller.get_patient_recommendations);
+router.post('/lab-suggestions/:id/respond', controller.respond_lab_suggestion);
+router.post('/admission-suggestions/:id/respond', controller.respond_admission_suggestion);
 module.exports = router;

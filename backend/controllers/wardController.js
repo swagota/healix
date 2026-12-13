@@ -22,16 +22,15 @@ exports.createWard = async (req, res) => {
       ward_type, 
       floor, 
       total_bed, 
-      available_bed, 
-      discharge_date
+      available_bed
     } = req.body;
 
     const result = await db.query(
       `INSERT INTO ward 
-       (ward_name, ward_type, floor, total_bed, available_bed, discharge_date) 
-       VALUES ($1, $2, $3, $4, $5, $6) 
+       (ward_name, ward_type, floor, total_bed, available_bed) 
+       VALUES ($1, $2, $3, $4, $5) 
        RETURNING *`,
-      [ward_name, ward_type, floor, total_bed, available_bed, discharge_date]
+      [ward_name, ward_type, floor, total_bed, available_bed]
     );
         res.status(201).json({
       success: true,

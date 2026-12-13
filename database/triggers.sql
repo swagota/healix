@@ -1,4 +1,4 @@
--- HEALIX automatic database-side business rules.
+
 
 CREATE OR REPLACE FUNCTION trg_validate_doctor_assignment()
 RETURNS trigger LANGUAGE plpgsql AS $$
@@ -34,23 +34,20 @@ RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     v_day VARCHAR;
 BEGIN
-    SELECT ts.day INTO v_day
-    FROM doctor_room_slot drs JOIN time_slot ts ON ts.slot_id = drs.slot_id
-    WHERE drs.assignment_id = NEW.assignment_id;
+    IF TG_OP = 'INSERT'
+       OR NEW.appointment_date IS DISTINCT FROM OLD.appointment_date
+       OR NEW.assignment_id IS DISTINCT FROM OLD.assignment_id
+    THEN
+        SELECT ts.day INTO v_day
+        FROM doctor_room_slot drs
+        JOIN time_slot ts ON ts.slot_id = drs.slot_id
+        WHERE drs.assignment_id = NEW.assignment_id;
 
-    IF lower(trim(v_day)) <> lower(to_char(NEW.appointment_date, 'FMDay')) THEN
-        RAISE EXCEPTION 'Appointment date does not match the assigned time slot day';
+        IF lower(trim(v_day)) <> lower(to_char(NEW.appointment_date, 'FMDay')) THEN
+            RAISE EXCEPTION 'Appointment date does not match the assigned time slot day';
+        END IF;
     END IF;
 
-    IF upper(coalesce(NEW.status,'')) <> 'CANCELLED' AND EXISTS (
-        SELECT 1 FROM appointment a
-        WHERE a.assignment_id = NEW.assignment_id
-          AND a.appointment_date = NEW.appointment_date
-          AND a.appointment_id <> coalesce(NEW.appointment_id, -1)
-          AND upper(coalesce(a.status,'')) <> 'CANCELLED'
-    ) THEN
-        RAISE EXCEPTION 'This appointment slot is already booked';
-    END IF;
 
     RETURN NEW;
 END;

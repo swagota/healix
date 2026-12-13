@@ -1,11 +1,10 @@
--- HEALIX business-rule upgrade.
--- Non-destructive. Safe to run repeatedly.
--- The application also runs the same structural changes automatically at backend startup.
+
 
 ALTER TABLE lab_request
   ADD COLUMN IF NOT EXISTS patient_id INTEGER REFERENCES patient(patient_id),
   ADD COLUMN IF NOT EXISTS scheduled_date DATE,
   ADD COLUMN IF NOT EXISTS scheduled_time TIME;
+ALTER TABLE lab_request ALTER COLUMN staff_id DROP NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_lab_request_patient_date ON lab_request(patient_id, request_date DESC);
 CREATE INDEX IF NOT EXISTS idx_lab_request_schedule ON lab_request(scheduled_date, scheduled_time);
@@ -71,10 +70,3 @@ CREATE TRIGGER validate_unique_phone_staff BEFORE INSERT OR UPDATE OF staff_phon
 DROP TRIGGER IF EXISTS validate_unique_phone_admin ON admin;
 CREATE TRIGGER validate_unique_phone_admin BEFORE INSERT OR UPDATE OF admin_phone ON admin FOR EACH ROW EXECUTE FUNCTION healix_validate_unique_phone();
 
--- STAFF ACCOUNT MANAGEMENT RULE
--- Staff login accounts remain hospital-managed. Only staff members whose
--- staff.role is HR / HR Staff / HR Manager / Senior Staff / Staff Manager / Manager
--- may create operational staff accounts through the application API.
--- They cannot create admin accounts or another privileged HR/manager staff account.
--- This rule is enforced server-side in backend/middleware_auth.js and
--- backend/controllers/staffController.js; no existing table structure is changed.

@@ -14,6 +14,7 @@ CREATE TABLE staff (
     staff_name     VARCHAR(100) NOT NULL,
     staff_password VARCHAR(255) NOT NULL,
     role           VARCHAR(50) NOT NULL,
+    staff_role     VARCHAR(80) NOT NULL,
     staff_phone    VARCHAR(20),
     staff_email    VARCHAR(100),
     staff_salary   NUMERIC(10,2)
@@ -74,7 +75,7 @@ CREATE TABLE ward (
     floor           INTEGER,
     total_bed       INTEGER,
     available_bed   INTEGER,
-    discharge_date  DATE
+    daily_charge    NUMERIC(10,2) DEFAULT 0
 );
 
 CREATE TABLE time_slot (
@@ -135,19 +136,28 @@ CREATE TABLE prescription (
         REFERENCES medical_record(record_id)
 );
 
+-- stock_quantity/reorder_level must exist here (not only added later by
+-- upgrade.sql): trg_prescription_stock (triggers.sql) updates
+-- medicine.stock_quantity as soon as a prescription_medicine row is
+-- inserted, so the column has to exist before triggers.sql runs.
 CREATE TABLE medicine (
     medicine_id    INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     medicine_name  VARCHAR(100) NOT NULL,
     generic_name   VARCHAR(100),
-    unit_price     NUMERIC(10,2)
+    unit_price     NUMERIC(10,2),
+    stock_quantity INTEGER NOT NULL DEFAULT 100,
+    reorder_level  INTEGER NOT NULL DEFAULT 10
 );
 
+-- quantity must exist here for the same reason: trg_prescription_stock
+-- reads NEW.quantity on every INSERT into this table.
 CREATE TABLE prescription_medicine (
     prescription_id  INTEGER NOT NULL,
     medicine_id      INTEGER NOT NULL,
     dosage            VARCHAR(100),
     duration          VARCHAR(100),
     frequency         VARCHAR(100),
+    quantity          INTEGER NOT NULL DEFAULT 1,
 
     PRIMARY KEY (prescription_id, medicine_id),
 
@@ -164,10 +174,30 @@ CREATE TABLE bill (
     payment_method  VARCHAR(50),
     payment_status  VARCHAR(30),
     payment_date    DATE,
-    appointment_id  INTEGER NOT NULL,
+    appointment_id  INTEGER,
+    ambulance_booking_id INTEGER,
+    lab_request_id  INTEGER,
 
     FOREIGN KEY (appointment_id)
         REFERENCES appointment(appointment_id)
+);
+
+-- Line items for a consolidated visit/hospital-service bill. Must exist
+-- before triggers.sql, which installs a trigger on this table.
+-- source_type/source_id identify which clinical event (e.g. an accepted
+-- doctor-suggested lab test) a line item came from, so the backend can
+-- upsert on it (ON CONFLICT (source_type, source_id)) instead of creating
+-- duplicate charges. indexes.sql builds a unique index on these columns, so
+-- they must exist here rather than being added later by upgrade scripts.
+CREATE TABLE IF NOT EXISTS bill_item (
+    bill_item_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    bill_id INTEGER NOT NULL REFERENCES bill(bill_id) ON DELETE CASCADE,
+    item_type VARCHAR(30) NOT NULL,
+    description VARCHAR(255) NOT NULL,
+    amount NUMERIC(10,2) NOT NULL CHECK (amount >= 0),
+    source_type VARCHAR(40),
+    source_id INTEGER,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE lab_test (
@@ -182,7 +212,7 @@ CREATE TABLE lab_request (
     request_id    INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     request_date  DATE NOT NULL,
     status        VARCHAR(30),
-    staff_id      INTEGER NOT NULL,
+    staff_id      INTEGER,
     result        VARCHAR(255),
     test_id       INTEGER NOT NULL,
 
@@ -202,10 +232,69 @@ CREATE TABLE surgery (
     surgery_date  DATE,
     patient_id    INTEGER NOT NULL,
     doctor_id     INTEGER NOT NULL,
+    completed_at  TIMESTAMP,
 
     FOREIGN KEY (patient_id)
         REFERENCES patient(patient_id),
 
     FOREIGN KEY (doctor_id)
         REFERENCES doctor(doctor_id)
+);
+
+CREATE TABLE IF NOT EXISTS surgery_completion_log (
+  log_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  surgery_id INTEGER NOT NULL REFERENCES surgery(surgery_id) ON DELETE CASCADE,
+  actor_role VARCHAR(30) NOT NULL,
+  actor_id INTEGER NOT NULL,
+  completed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Bed assignment is required by visit admission suggestions.
+CREATE TABLE IF NOT EXISTS bed_assignment (
+  bed_assignment_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  patient_id INTEGER NOT NULL REFERENCES patient(patient_id),
+  ward_id INTEGER NOT NULL REFERENCES ward(ward_id),
+  admission_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  discharge_date DATE,
+  status VARCHAR(20) NOT NULL DEFAULT 'ADMITTED',
+  CHECK (status IN ('ADMITTED','DISCHARGED','CANCELLED')),
+  CHECK (discharge_date IS NULL OR discharge_date >= admission_date)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_active_patient_assignment_date
+  ON appointment(patient_id, assignment_id, appointment_date)
+  WHERE upper(coalesce(status,'')) IN ('PENDING','ACCEPTED','SCHEDULED','COMPLETED');
+
+-- Appointment queue / clinical recommendation additions
+ALTER TABLE appointment ADD COLUMN IF NOT EXISTS queue_number INTEGER;
+ALTER TABLE appointment ADD COLUMN IF NOT EXISTS visit_start_time TIME;
+ALTER TABLE appointment ADD COLUMN IF NOT EXISTS visit_end_time TIME;
+ALTER TABLE appointment ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS visit_lab_suggestion (
+  suggestion_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  appointment_id INTEGER NOT NULL REFERENCES appointment(appointment_id) ON DELETE CASCADE,
+  patient_id INTEGER NOT NULL REFERENCES patient(patient_id),
+  doctor_id INTEGER NOT NULL REFERENCES doctor(doctor_id),
+  test_id INTEGER NOT NULL REFERENCES lab_test(test_id),
+  scheduled_date DATE NOT NULL, scheduled_time TIME NOT NULL,
+  status VARCHAR(30) NOT NULL DEFAULT 'SUGGESTED',
+  lab_request_id INTEGER REFERENCES lab_request(request_id) ON DELETE SET NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS visit_admission_suggestion (
+  suggestion_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  appointment_id INTEGER NOT NULL REFERENCES appointment(appointment_id) ON DELETE CASCADE,
+  patient_id INTEGER NOT NULL REFERENCES patient(patient_id),
+  doctor_id INTEGER NOT NULL REFERENCES doctor(doctor_id),
+  ward_id INTEGER NOT NULL REFERENCES ward(ward_id),
+  reason VARCHAR(255), status VARCHAR(30) NOT NULL DEFAULT 'SUGGESTED',
+  bed_assignment_id INTEGER REFERENCES bed_assignment(bed_assignment_id) ON DELETE SET NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS visit_service_bill (
+  visit_bill_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  appointment_id INTEGER NOT NULL UNIQUE REFERENCES appointment(appointment_id) ON DELETE CASCADE,
+  bill_id INTEGER NOT NULL UNIQUE REFERENCES bill(bill_id) ON DELETE CASCADE,
+  consultation_excluded BOOLEAN NOT NULL DEFAULT TRUE
 );

@@ -1,5 +1,4 @@
--- HEALIX ADVANCED REPORTING VIEWS
--- Run after 07_upgrade.sql and before/after 08_advanced_business_rules.sql.
+
 
 CREATE OR REPLACE VIEW doctor_utilization_view AS
 SELECT d.doctor_id, d.doctor_name,

@@ -1,5 +1,4 @@
--- HEALIX advanced database functions
--- Run schema.sql + data.sql first, then upgrade.sql, triggers.sql, views.sql, indexes.sql.
+
 
 CREATE OR REPLACE FUNCTION get_available_appointment_slots(
     p_date DATE,
@@ -48,13 +47,13 @@ BEGIN
     WHERE lower(trim(ts.day)) = lower(to_char(p_date, 'FMDay'))
       AND (p_department_id IS NULL OR d.department_id = p_department_id)
       AND (p_specialization_id IS NULL OR d.specialization_id = p_specialization_id)
-      AND NOT EXISTS (
-          SELECT 1
+      AND (
+          SELECT count(*)
           FROM appointment a
           WHERE a.assignment_id = drs.assignment_id
             AND a.appointment_date = p_date
-            AND upper(coalesce(a.status, 'PENDING')) NOT IN ('CANCELLED')
-      )
+            AND upper(coalesce(a.status, 'PENDING')) IN ('ACCEPTED','SCHEDULED','COMPLETED')
+      ) < FLOOR(EXTRACT(EPOCH FROM (ts.end_time-ts.start_time))/600)
     ORDER BY ts.start_time, d.doctor_name, r.room_no;
 END;
 $$;
@@ -104,15 +103,14 @@ BEGIN
 
     v_doctor_id := v_assignment.doctor_id;
 
-    IF EXISTS (
-        SELECT 1
-        FROM appointment a
+    IF (SELECT count(*) FROM appointment a
         WHERE a.assignment_id = p_assignment_id
           AND a.appointment_date = p_appointment_date
-          AND upper(coalesce(a.status, 'PENDING')) NOT IN ('CANCELLED')
-    ) THEN
-        RAISE EXCEPTION 'Selected doctor, room and time slot is already booked';
+          AND upper(coalesce(a.status, 'PENDING')) IN ('ACCEPTED','SCHEDULED','COMPLETED'))
+       >= FLOOR(EXTRACT(EPOCH FROM (v_slot.end_time-v_slot.start_time))/600) THEN
+        RAISE EXCEPTION 'Selected doctor time slot is full';
     END IF;
+
 
     IF EXISTS (
         SELECT 1

@@ -1,3 +1,6 @@
+
+BEGIN;
+
 INSERT INTO department (department_name, floor)
 VALUES
 ('Cardiology', 2),
@@ -52,13 +55,13 @@ VALUES
 ('R-301', 'ICU', 3);
 
 INSERT INTO ward
-(ward_name, ward_type, floor, total_bed, available_bed, discharge_date)
+(ward_name, ward_type, floor, total_bed, available_bed)
 VALUES
-('General Ward', 'General', 1, 30, 18, NULL),
-('Cardiology Ward', 'Specialized', 2, 20, 10, NULL),
-('Neurology Ward', 'Specialized', 3, 15, 7, NULL),
-('Pediatric Ward', 'Pediatric', 5, 20, 12, NULL),
-('ICU Ward', 'ICU', 3, 10, 4, NULL);
+('General Ward', 'General', 1, 30, 18),
+('Cardiology Ward', 'Specialized', 2, 20, 10),
+('Neurology Ward', 'Specialized', 3, 15, 7),
+('Pediatric Ward', 'Pediatric', 5, 20, 12),
+('ICU Ward', 'ICU', 3, 10, 4);
 
 INSERT INTO time_slot
 (day, start_time, end_time)
@@ -81,14 +84,23 @@ VALUES
 (4, 4, 5),
 (5, 5, 7);
 
+-- NOTE on dates: trg_validate_appointment (triggers.sql) requires
+-- appointment_date's day-of-week to match the assigned doctor_room_slot's
+-- time_slot.day. The doctor_room_slot rows above map to:
+--   assignment_id 1 -> slot_id 1 -> Sunday
+--   assignment_id 2 -> slot_id 3 -> Monday
+--   assignment_id 3 -> slot_id 4 -> Monday
+--   assignment_id 4 -> slot_id 5 -> Tuesday
+--   assignment_id 5 -> slot_id 7 -> Thursday
+-- The dates below are chosen to actually fall on those days.
 INSERT INTO appointment
 (appointment_date, status, patient_id, assignment_id)
 VALUES
-('2026-08-12', 'Scheduled', 1, 1),
-('2026-08-12', 'Scheduled', 2, 2),
-('2026-08-13', 'Completed', 3, 3),
-('2026-08-13', 'Scheduled', 4, 4),
-('2026-08-14', 'Cancelled', 5, 5);
+('2026-08-09', 'Scheduled', 1, 1),  -- Sunday
+('2026-08-10', 'Scheduled', 2, 2),  -- Monday
+('2026-08-17', 'Completed', 3, 3),  -- Monday
+('2026-08-18', 'Scheduled', 4, 4),  -- Tuesday
+('2026-08-13', 'Cancelled', 5, 5);  -- Thursday
 
 INSERT INTO medical_record
 (diagnosis, treatment, admission_date, patient_id)
@@ -137,10 +149,10 @@ VALUES
 INSERT INTO bill
 (total_amount, payment_method, payment_status, payment_date, appointment_id)
 VALUES
-(1200.00, 'Cash', 'Paid', '2026-08-12', 1),
-(1000.00, 'Card', 'Paid', '2026-08-12', 2),
-(800.00, 'Cash', 'Paid', '2026-08-13', 3),
-(900.00, 'Mobile Banking', 'Paid', '2026-08-13', 4),
+(1200.00, 'Cash', 'Paid', '2026-08-09', 1),
+(1000.00, 'Card', 'Paid', '2026-08-10', 2),
+(800.00, 'Cash', 'Paid', '2026-08-17', 3),
+(900.00, 'Mobile Banking', 'Paid', '2026-08-18', 4),
 (850.00, 'Card', 'Pending', NULL, 5);
 
 INSERT INTO lab_test
@@ -153,25 +165,26 @@ VALUES
 ('X-Ray', 1000.00, 'Diagnostic imaging examination.', 'Popular Diagnostic Center');
 
 INSERT INTO staff
-(staff_name, staff_password, role, staff_phone, staff_email, staff_salary)
+(staff_name, staff_password, role, staff_role, staff_phone, staff_email, staff_salary)
 VALUES
-('Karim Ali', 'pass123', 'Lab Technician', '01910000001', 'karim@healix.com', 35000.00),
-('Sadia Akter', 'pass123', 'Nurse', '01910000002', 'sadia.staff@healix.com', 32000.00),
-('Rafiq Hasan', 'pass123', 'Receptionist', '01910000003', 'rafiq@healix.com', 28000.00),
-('Nadia Rahman', 'pass123', 'Lab Technician', '01910000004', 'nadia@healix.com', 36000.00);
-('Ayesha Rahman', 'pass123', 'Front Desk Staff', '01910000005', 'ayesha.frontdesk@healix.com', 30000.00),
-('Tanvir Hossain', 'pass123', 'Admission Staff', '01910000006', 'tanvir.admission@healix.com', 30000.00),
-('Mim Akter', 'pass123', 'Billing Staff', '01910000007', 'mim.billing@healix.com', 34000.00),
-('Shakil Ahmed', 'pass123', 'Pharmacy Staff', '01910000008', 'shakil.pharmacy@healix.com', 33000.00),
-('Jannatul Ferdous', 'pass123', 'Reception Staff', '01910000009', 'jannatul.reception@healix.com', 29000.00),
-('Sumi Islam', 'pass123', 'Nursing Staff', '01910000010', 'sumi.nursing@healix.com', 35000.00),
-('Imran Kabir', 'pass123', 'Support Staff', '01910000011', 'imran.support@healix.com', 27000.00),
-('Farhan Karim', 'pass123', 'General Staff', '01910000012', 'farhan.general@healix.com', 26000.00);
-('HR Manager', 'pass123', 'HR Manager', '01910000013', 'hr.manager@healix.com', 55000.00),
-('Senior Staff', 'pass123', 'Senior Staff', '01910000014', 'senior.staff@healix.com', 50000.00),
-('Staff Manager', 'pass123', 'Staff Manager', '01910000015', 'staff.manager@healix.com', 52000.00),
-('HR Staff', 'pass123', 'HR Staff', '01910000016', 'hr.staff@healix.com', 40000.00),
-('Ambulance Staff', 'pass123', 'Ambulance Staff', '01910000017', 'ambulance@healix.com', 32000.00);
+('Karim Ali', 'pass123', 'LAB_STAFF', 'Lab Staff', '01910000001', 'karim@healix.com', 35000.00),
+('Sadia Akter', 'pass123', 'WARD_STAFF', 'Nursing Staff', '01910000002', 'sadia.staff@healix.com', 32000.00),
+('Rafiq Hasan', 'pass123', 'DEPARTMENT_STAFF', 'Reception Staff', '01910000003', 'rafiq@healix.com', 28000.00),
+('Nadia Rahman', 'pass123', 'LAB_STAFF', 'Lab Staff', '01910000004', 'nadia@healix.com', 36000.00),
+('Ayesha Rahman', 'pass123', 'DEPARTMENT_STAFF', 'Front Desk Staff', '01910000005', 'ayesha.frontdesk@healix.com', 30000.00),
+('Tanvir Hossain', 'pass123', 'DEPARTMENT_STAFF', 'Admission Staff', '01910000006', 'tanvir.admission@healix.com', 30000.00),
+('Mim Akter', 'pass123', 'DEPARTMENT_STAFF', 'Billing Staff', '01910000007', 'mim.billing@healix.com', 34000.00),
+('Shakil Ahmed', 'pass123', 'MEDICINE_STAFF', 'Pharmacy Staff', '01910000008', 'shakil.pharmacy@healix.com', 33000.00),
+('Jannatul Ferdous', 'pass123', 'DEPARTMENT_STAFF', 'Reception Staff', '01910000009', 'jannatul.reception@healix.com', 29000.00),
+('Sumi Islam', 'pass123', 'WARD_STAFF', 'Nursing Staff', '01910000010', 'sumi.nursing@healix.com', 35000.00),
+('Imran Kabir', 'pass123', 'DEPARTMENT_STAFF', 'Support Staff', '01910000011', 'imran.support@healix.com', 27000.00),
+('Farhan Karim', 'pass123', 'DEPARTMENT_STAFF', 'General Staff', '01910000012', 'farhan.general@healix.com', 26000.00),
+('HR Manager', 'pass123', 'DEPARTMENT_STAFF', 'HR Manager', '01910000013', 'hr.manager@healix.com', 55000.00),
+('Senior Staff', 'pass123', 'DEPARTMENT_STAFF', 'Senior Staff', '01910000014', 'senior.staff@healix.com', 50000.00),
+('Staff Manager', 'pass123', 'DEPARTMENT_STAFF', 'Staff Manager', '01910000015', 'staff.manager@healix.com', 52000.00),
+('HR Staff', 'pass123', 'DEPARTMENT_STAFF', 'HR Staff', '01910000016', 'hr.staff@healix.com', 40000.00),
+('Ambulance Staff', 'pass123', 'AMBULANCE_STAFF', 'Ambulance Staff', '01910000017', 'ambulance@healix.com', 32000.00),
+('Ward Staff', 'pass123', 'WARD_STAFF', 'Ward Staff', '01910000018', 'ward.staff@healix.com', 31000.00);
 
 INSERT INTO lab_request
 (request_date, status, staff_id, result, test_id)
@@ -194,3 +207,5 @@ INSERT INTO admin
 (admin_name, username, admin_password, admin_email, admin_phone)
 VALUES
 ('System Admin', 'admin1', 'admin123', 'admin@healix.com', '01610000001');
+
+COMMIT;

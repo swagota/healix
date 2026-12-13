@@ -1,6 +1,6 @@
-const { Pool } = require("pg");
-const bcrypt = require("bcrypt");
-require("dotenv").config();
+const { Pool } = require('pg');
+const bcrypt = require('bcrypt');
+require('dotenv').config();
 
 const pool = new Pool({
     host: process.env.DB_HOST,
@@ -11,133 +11,51 @@ const pool = new Pool({
 });
 
 async function hashPasswords() {
+    const client = await pool.connect();
     try {
-        console.log("Connected to:", process.env.DB_NAME);
-
+        console.log('Connected to:', process.env.DB_NAME);
         let updated = 0;
 
-        // =========================
-        // PATIENT
-        // =========================
-        const patients = await pool.query(
-            "SELECT patient_id, patient_password FROM patient"
-        );
+        // This maintenance utility is itself transactional so every password
+        // UPDATE is committed together or rolled back together.
+        await client.query('BEGIN');
 
-        for (const patient of patients.rows) {
-            const password = patient.patient_password || "";
+        const groups = [
+            ['patient', 'patient_id', 'patient_password'],
+            ['doctor', 'doctor_id', 'doctor_password'],
+            ['staff', 'staff_id', 'staff_password'],
+            ['admin', 'admin_id', 'admin_password']
+        ];
 
-            if (
-                password.startsWith("$2a$") ||
-                password.startsWith("$2b$") ||
-                password.startsWith("$2y$")
-            ) continue;
-
-            const hash = await bcrypt.hash(password, 10);
-
-            await pool.query(
-                `UPDATE patient
-                 SET patient_password = $1
-                 WHERE patient_id = $2`,
-                [hash, patient.patient_id]
+        for (const [table, idColumn, passwordColumn] of groups) {
+            const rows = await client.query(
+                `SELECT ${idColumn}, ${passwordColumn} FROM ${table}`
             );
 
-            updated++;
+            for (const row of rows.rows) {
+                const password = row[passwordColumn] || '';
+                if (/^\$2[aby]\$/.test(password)) continue;
+
+                const hash = await bcrypt.hash(password, 10);
+                await client.query(
+                    `UPDATE ${table} SET ${passwordColumn}=$1 WHERE ${idColumn}=$2`,
+                    [hash, row[idColumn]]
+                );
+                updated++;
+            }
         }
 
-        // =========================
-        // DOCTOR
-        // =========================
-        const doctors = await pool.query(
-            "SELECT doctor_id, doctor_password FROM doctor"
-        );
-
-        for (const doctor of doctors.rows) {
-            const password = doctor.doctor_password || "";
-
-            if (
-                password.startsWith("$2a$") ||
-                password.startsWith("$2b$") ||
-                password.startsWith("$2y$")
-            ) continue;
-
-            const hash = await bcrypt.hash(password, 10);
-
-            await pool.query(
-                `UPDATE doctor
-                 SET doctor_password = $1
-                 WHERE doctor_id = $2`,
-                [hash, doctor.doctor_id]
-            );
-
-            updated++;
-        }
-
-        // =========================
-        // STAFF
-        // =========================
-        const staff = await pool.query(
-            "SELECT staff_id, staff_password FROM staff"
-        );
-
-        for (const member of staff.rows) {
-            const password = member.staff_password || "";
-
-            if (
-                password.startsWith("$2a$") ||
-                password.startsWith("$2b$") ||
-                password.startsWith("$2y$")
-            ) continue;
-
-            const hash = await bcrypt.hash(password, 10);
-
-            await pool.query(
-                `UPDATE staff
-                 SET staff_password = $1
-                 WHERE staff_id = $2`,
-                [hash, member.staff_id]
-            );
-
-            console.log(`Staff password hashed: ${member.staff_id} - ${member.staff_password}`);
-
-            updated++;
-        }
-
-        // =========================
-        // ADMIN
-        // =========================
-        const admins = await pool.query(
-            "SELECT admin_id, admin_password FROM admin"
-        );
-
-        for (const admin of admins.rows) {
-            const password = admin.admin_password || "";
-
-            if (
-                password.startsWith("$2a$") ||
-                password.startsWith("$2b$") ||
-                password.startsWith("$2y$")
-            ) continue;
-
-            const hash = await bcrypt.hash(password, 10);
-
-            await pool.query(
-                `UPDATE admin
-                 SET admin_password = $1
-                 WHERE admin_id = $2`,
-                [hash, admin.admin_id]
-            );
-
-            updated++;
-        }
-
-        console.log("----------------------------------");
+        await client.query('COMMIT');
+        console.log('----------------------------------');
         console.log(`Passwords updated: ${updated}`);
-        console.log("All passwords processed successfully!");
-        console.log("----------------------------------");
-
+        console.log('All passwords processed successfully!');
+        console.log('----------------------------------');
     } catch (error) {
-        console.error("ERROR:", error);
+        await client.query('ROLLBACK').catch(() => {});
+        console.error('ERROR:', error);
+        process.exitCode = 1;
     } finally {
+        client.release();
         await pool.end();
     }
 }

@@ -1,4 +1,5 @@
 const pool = require("../config/db");
+const { AWAITING_DISCHARGE_SQL } = require("../services/wardBilling");
 const bcrypt = require("bcrypt");
 
 
@@ -230,39 +231,78 @@ const put_patients_By_id = async (req, res) => {
 };
 
 const delete_patients_By_id = async (req, res) => {
+    const client = await pool.connect();
     try {
-        const result = await pool.query(`
-            DELETE FROM patient
-            WHERE patient_id = $1
-            RETURNING
-                patient_id,
-                patient_name,
-                patient_gender,
-                dob,
-                patient_phone,
-                address,
-                blood_group
-        `, [req.params.id]);
+        const patientId = Number(req.params.id);
+        if (!Number.isInteger(patientId) || patientId <= 0) {
+            return res.status(400).json({ message: 'Invalid patient id' });
+        }
 
-        if (result.rows.length === 0) {
-            return res.status(404).json({
-                message: "Patient not found"
+        await client.query('BEGIN');
+        const patient = await client.query(`
+            SELECT patient_id, patient_name, patient_gender, dob,
+                   patient_phone, address, blood_group
+            FROM patient
+            WHERE patient_id = $1
+            FOR UPDATE
+        `, [patientId]);
+        if (!patient.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ message: 'Patient not found' });
+        }
+
+        // Never cascade-delete hospital history. If any clinical/billing
+        // record still references the patient, preserve the history and give
+        // the administrator a precise reason instead of exposing PostgreSQL's
+        // raw foreign-key error.
+        const refs = await client.query(`
+            SELECT
+              (SELECT COUNT(*) FROM appointment WHERE patient_id=$1) AS appointments,
+              (SELECT COUNT(*) FROM medical_record WHERE patient_id=$1) AS medical_records,
+              (SELECT COUNT(*) FROM surgery WHERE patient_id=$1) AS surgeries,
+              (SELECT COUNT(*) FROM bed_assignment WHERE patient_id=$1) AS bed_assignments,
+              (SELECT COUNT(*) FROM visit_lab_suggestion WHERE patient_id=$1) AS lab_suggestions,
+              (SELECT COUNT(*) FROM visit_admission_suggestion WHERE patient_id=$1) AS admission_suggestions,
+              (SELECT COUNT(*) FROM lab_request WHERE patient_id=$1) AS lab_requests,
+              (SELECT COUNT(*) FROM ambulance_booking WHERE patient_id=$1) AS ambulance_bookings
+        `, [patientId]);
+        const r = refs.rows[0];
+        const labels = [];
+        if (+r.appointments) labels.push(`${r.appointments} appointment(s)`);
+        if (+r.medical_records) labels.push(`${r.medical_records} medical record(s)`);
+        if (+r.surgeries) labels.push(`${r.surgeries} surgery record(s)`);
+        if (+r.bed_assignments) labels.push(`${r.bed_assignments} bed assignment(s)`);
+        if (+r.lab_suggestions) labels.push(`${r.lab_suggestions} lab recommendation(s)`);
+        if (+r.admission_suggestions) labels.push(`${r.admission_suggestions} admission recommendation(s)`);
+        if (+r.lab_requests) labels.push(`${r.lab_requests} lab request(s)`);
+        if (+r.ambulance_bookings) labels.push(`${r.ambulance_bookings} ambulance booking(s)`);
+
+        if (labels.length) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                message: `Patient cannot be deleted because hospital history exists: ${labels.join(', ')}. Preserve the records instead of deleting the patient.`,
+                dependencies: r
             });
         }
 
-        res.json({
-            message: "Patient deleted successfully",
-            patient: result.rows[0]
-        });
-
+        const result = await client.query(`
+            DELETE FROM patient WHERE patient_id = $1
+            RETURNING patient_id, patient_name, patient_gender, dob,
+                      patient_phone, address, blood_group
+        `, [patientId]);
+        await client.query('COMMIT');
+        return res.json({ message: 'Patient deleted successfully', patient: result.rows[0] });
     } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
         console.error(error);
-
-        res.status(500).json({
-            message: "Failed to delete patient"
+        return res.status(error.code === '23503' ? 409 : 500).json({
+            message: error.code === '23503'
+                ? 'Patient cannot be deleted because another hospital record still references this patient.'
+                : 'Failed to delete patient'
         });
+    } finally {
+        client.release();
     }
-
 };
 
 const get_patients_By_id_appointments = async (req, res) => {
@@ -274,6 +314,10 @@ const get_patients_By_id_appointments = async (req, res) => {
                 a.appointment_id,
                 a.appointment_date,
                 a.status,
+                a.queue_number,
+                a.visit_start_time,
+                a.visit_end_time,
+                a.completed_at,
 
                 d.doctor_id,
                 d.doctor_name,
@@ -443,6 +487,7 @@ const get_patients_By_id_bills = async (req, res) => {
                 b.payment_method,
                 b.payment_status,
                 b.payment_date,
+                b.lab_request_id,
 
                 a.appointment_id,
                 a.appointment_date,
@@ -453,12 +498,29 @@ const get_patients_By_id_bills = async (req, res) => {
                 ab.pickup_location,
                 ab.destination,
                 ab.actual_distance_km,
-                ab.rate_per_km
+                ab.rate_per_km,
+                lr.request_id AS lab_request_id_ref,
+                lr.request_date AS lab_request_date,
+                lr.status AS lab_request_status,
+                lt.test_name AS lab_test_name,
+                (SELECT string_agg(DISTINCT bi.item_type, ', ' ORDER BY bi.item_type)
+                 FROM bill_item bi WHERE bi.bill_id=b.bill_id) AS service_type,
+                (SELECT SUM(bi.amount) FROM bill_item bi
+                 WHERE bi.bill_id=b.bill_id AND UPPER(bi.item_type)='CONSULTATION') AS consultation_fee,
+                (SELECT string_agg(DISTINCT bi.description, '; ' ORDER BY bi.description)
+                 FROM bill_item bi WHERE bi.bill_id=b.bill_id) AS service_description,
+                ${AWAITING_DISCHARGE_SQL('b.bill_id')} AS awaiting_discharge
 
             FROM bill b
 
             LEFT JOIN appointment a
                 ON b.appointment_id = a.appointment_id
+
+            LEFT JOIN visit_service_bill vsb
+                ON vsb.bill_id = b.bill_id
+
+            LEFT JOIN appointment va
+                ON va.appointment_id = vsb.appointment_id
 
             LEFT JOIN doctor_room_slot drs
                 ON a.assignment_id = drs.assignment_id
@@ -469,7 +531,12 @@ const get_patients_By_id_bills = async (req, res) => {
             LEFT JOIN ambulance_booking ab
                 ON b.ambulance_booking_id = ab.booking_id
 
-            WHERE COALESCE(a.patient_id, ab.patient_id) = $1
+            LEFT JOIN lab_request lr
+                ON b.lab_request_id = lr.request_id
+            LEFT JOIN lab_test lt
+                ON lr.test_id = lt.test_id
+
+            WHERE COALESCE(a.patient_id, va.patient_id, ab.patient_id, lr.patient_id) = $1
 
             ORDER BY b.bill_id DESC
         `, [patientId]);
