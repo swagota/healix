@@ -54,7 +54,7 @@ const get_me = async (req, res) => {
     const config = {
       patient: ['SELECT patient_id,patient_name,patient_gender,dob,patient_phone,address,blood_group FROM patient WHERE patient_id=$1', 'patient_id'],
       doctor: ['SELECT doctor_id,doctor_name,doctor_gender,doctor_phone,doctor_email,doctor_salary,consultation_fee,department_id,specialization_id FROM doctor WHERE doctor_id=$1', 'doctor_id'],
-      staff: ['SELECT staff_id,staff_name,role,staff_phone,staff_email,staff_salary FROM staff WHERE staff_id=$1', 'staff_id'],
+      staff: ['SELECT staff_id,staff_name,role,staff_role,staff_phone,staff_email,staff_salary FROM staff WHERE staff_id=$1', 'staff_id'],
       admin: ['SELECT admin_id,admin_name,username,admin_email,admin_phone FROM admin WHERE admin_id=$1', 'admin_id']
     }[role];
     const result = await pool.query(config[0], [id]);

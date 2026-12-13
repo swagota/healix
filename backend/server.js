@@ -3,6 +3,7 @@ const express = require("express");
 const cors = require("cors");
 const db = require("./config/db");
 const { authenticate, authorize } = require('./middleware_auth');
+const { requestTransaction } = require('./middleware_transaction');
 const { runStartupMigrations } = require('./config/startupMigrations');
 
 const app = express();
@@ -10,6 +11,10 @@ const PORT = process.env.PORT || 5000;
 
 app.use(cors({ origin: process.env.FRONTEND_URL || 'http://localhost:5173', credentials: true }));
 app.use(express.json());
+
+// Explicit transaction control is established before any application route,
+// including public login/registration. Only read-only requests skip it.
+app.use(requestTransaction);
 
 // Routes Import
 const systemRoutes = require("./routes/systemRoutes");
@@ -107,43 +112,79 @@ app.get('/api/test-db', async (req, res) => {
 });
 
 app.get('/dashboard-stats', async (req, res) => {
-    try {
-        const queries = [
-            db.query('SELECT COUNT(*) FROM patient'),
-            db.query('SELECT COUNT(*) FROM doctor'),
-            db.query('SELECT COUNT(*) FROM appointment'),
-            db.query('SELECT COUNT(*) FROM bill'),
-            db.query('SELECT COUNT(*) FROM staff'),
-            db.query('SELECT COUNT(*) FROM lab_request'),
-            db.query('SELECT COUNT(*) FROM medicine WHERE stock_quantity <= reorder_level'),
-            db.query("SELECT COUNT(*) FROM bill WHERE LOWER(payment_status) NOT IN ('paid', 'completed')"),
-            db.query("SELECT COUNT(*) FROM bed_assignment WHERE UPPER(status) = 'ADMITTED'"),
-            db.query("SELECT COUNT(*) FROM appointment WHERE appointment_date = CURRENT_DATE"),
-            db.query("SELECT COUNT(*) FROM appointment WHERE appointment_date = CURRENT_DATE AND LOWER(COALESCE(status,'')) = 'pending'"),
-            db.query("SELECT COALESCE(SUM(total_amount),0) AS today_revenue FROM bill WHERE payment_date = CURRENT_DATE AND LOWER(COALESCE(payment_status,'')) IN ('paid','completed')")
-        ];
+    // Dashboard statistics are intentionally fetched independently.
+    // One optional/older table column should never make every card show 0.
+    const safeCount = async (sql, params = []) => {
+        try {
+            const result = await db.query(sql, params);
+            return Number(result.rows?.[0]?.count || 0);
+        } catch (error) {
+            console.error('Dashboard count query failed:', sql, error.message);
+            return 0;
+        }
+    };
 
-        const results = await Promise.all(queries);
+    const safeRevenue = async () => {
+        try {
+            const result = await db.query(
+                "SELECT COALESCE(SUM(total_amount),0) AS today_revenue FROM bill WHERE payment_date = CURRENT_DATE AND LOWER(COALESCE(payment_status,'')) IN ('paid','completed')"
+            );
+            return Number(result.rows?.[0]?.today_revenue || 0);
+        } catch (error) {
+            console.error('Dashboard revenue query failed:', error.message);
+            return 0;
+        }
+    };
+
+    try {
+        const [
+            patients,
+            doctors,
+            appointments,
+            bills,
+            staff,
+            labRequests,
+            lowStock,
+            unpaidBills,
+            activeBeds,
+            todayAppointments,
+            todayPendingAppointments,
+            todayRevenue
+        ] = await Promise.all([
+            safeCount('SELECT COUNT(*) FROM patient'),
+            safeCount('SELECT COUNT(*) FROM doctor'),
+            safeCount('SELECT COUNT(*) FROM appointment'),
+            safeCount('SELECT COUNT(*) FROM bill'),
+            safeCount('SELECT COUNT(*) FROM staff'),
+            safeCount('SELECT COUNT(*) FROM lab_request'),
+            safeCount('SELECT COUNT(*) FROM medicine WHERE stock_quantity <= reorder_level'),
+            safeCount("SELECT COUNT(*) FROM bill WHERE LOWER(COALESCE(payment_status,'')) NOT IN ('paid', 'completed')"),
+            safeCount("SELECT COUNT(*) FROM bed_assignment WHERE UPPER(COALESCE(status,'')) = 'ADMITTED'"),
+            safeCount("SELECT COUNT(*) FROM appointment WHERE appointment_date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Dhaka')::date"),
+            safeCount("SELECT COUNT(*) FROM appointment WHERE appointment_date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Dhaka')::date AND UPPER(TRIM(COALESCE(status,''))) IN ('PENDING','ACCEPTED','SCHEDULED')"),
+            safeRevenue()
+        ]);
 
         res.json({
-            patients: parseInt(results[0].rows[0].count),
-            doctors: parseInt(results[1].rows[0].count),
-            appointments: parseInt(results[2].rows[0].count),
-            bills: parseInt(results[3].rows[0].count),
-            staff: parseInt(results[4].rows[0].count),
-            labRequests: parseInt(results[5].rows[0].count),
+            patients,
+            doctors,
+            appointments,
+            bills,
+            staff,
+            labRequests,
             alerts: {
-                lowStock: parseInt(results[6].rows[0].count),
-                unpaidBills: parseInt(results[7].rows[0].count),
-                activeBeds: parseInt(results[8].rows[0].count)
+                lowStock,
+                unpaidBills,
+                activeBeds
             },
-            todayAppointments: parseInt(results[9].rows[0].count),
-            todayPendingAppointments: parseInt(results[10].rows[0].count),
-            todayRevenue: Number(results[11].rows[0].today_revenue || 0)
+            todayAppointments,
+            todayPendingAppointments,
+            todayRevenue,
+            todayDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
         });
     } catch (error) {
-        console.error(error);
-        res.status(500).json({ message: "Failed to fetch stats" });
+        console.error('Dashboard stats error:', error);
+        res.status(500).json({ message: 'Failed to fetch stats' });
     }
 });
 

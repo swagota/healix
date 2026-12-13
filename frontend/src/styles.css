@@ -26,3 +26,9 @@ button:not(:disabled):hover{transform:translateY(-1px)}
 .table-wrap tbody tr{transition:background-color .15s ease}
 .row-actions button:hover{transform:translateY(-1px);box-shadow:0 5px 12px #163b4d12}
 @media (prefers-reduced-motion:reduce){button,.service-card,.stat,.doctor-card,.quick,.public-nav .brand{transition:none!important;transform:none!important}}
+
+/* V15 transient action messages: visible for five seconds, then disappear. */
+.transient-message { animation: healixMessageIn .18s ease-out; }
+.message-spacing { margin-bottom: 14px; }
+.message-top { margin-top: 10px; }
+@keyframes healixMessageIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }

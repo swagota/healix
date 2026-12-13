@@ -1,4 +1,4 @@
--- HEALIX performance indexes.
+
 CREATE INDEX IF NOT EXISTS idx_appointment_patient_date ON appointment(patient_id, appointment_date);
 CREATE INDEX IF NOT EXISTS idx_appointment_assignment_date ON appointment(assignment_id, appointment_date);
 CREATE INDEX IF NOT EXISTS idx_appointment_status ON appointment(status);
@@ -15,3 +15,9 @@ CREATE INDEX IF NOT EXISTS idx_bed_assignment_ward_status ON bed_assignment(ward
 CREATE UNIQUE INDEX IF NOT EXISTS uq_active_bed_per_patient ON bed_assignment(patient_id) WHERE status = 'ADMITTED';
 CREATE UNIQUE INDEX IF NOT EXISTS uq_active_bed_per_ward_patient ON bed_assignment(patient_id, ward_id) WHERE status = 'ADMITTED';
 CREATE INDEX IF NOT EXISTS idx_bill_item_bill ON bill_item(bill_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_bill_item_source
+  ON bill_item(source_type, source_id)
+  WHERE source_type IS NOT NULL AND source_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_bill_one_per_lab_request ON bill(lab_request_id) WHERE lab_request_id IS NOT NULL;

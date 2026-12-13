@@ -79,8 +79,7 @@ const get_wards = async (req, res) => {
                 ward_type,
                 floor,
                 total_bed,
-                available_bed,
-                discharge_date
+                available_bed
             FROM ward
             ORDER BY ward_id
         `);

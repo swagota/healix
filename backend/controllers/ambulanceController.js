@@ -40,17 +40,26 @@ const getPatientBookings = async (req,res) => {
   catch(e){console.error(e);res.status(500).json({message:'Failed to fetch your ambulance bookings'});}
 };
 
+const lookupMappedDistance = async (client, pickup, dest) => {
+  if (pickup.toLowerCase() === dest.toLowerCase()) return 0;
+  const [a,b] = [pickup,dest].sort((x,y)=>x.localeCompare(y));
+  const r = await client.query(`SELECT distance_km FROM ambulance_distance_map WHERE from_location=$1 AND to_location=$2`,[a,b]);
+  return r.rows.length ? Number(r.rows[0].distance_km) : null;
+};
+
 const createBooking = async (req,res) => {
   const client=await pool.connect();
   try {
     const patientId=Number(req.user.id); const {booking_date,booking_time,pickup_location,destination,notes}=req.body;
     if(!booking_date||!booking_time||!pickup_location||!destination) return res.status(400).json({message:'Date, time, pickup location and destination are required'});
+    const pickup=pickup_location.trim(); const dest=destination.trim();
     await client.query('BEGIN');
     const fleet=await client.query(`SELECT ambulance_id FROM ambulance WHERE active=TRUE AND status='AVAILABLE' ORDER BY ambulance_id FOR UPDATE SKIP LOCKED LIMIT 1`);
     if(!fleet.rows.length){ await client.query('ROLLBACK'); return res.status(409).json({message:'No ambulance is currently available. Please try another time.'}); }
     const amb=fleet.rows[0].ambulance_id;
+    const mappedDistance=await lookupMappedDistance(client,pickup,dest);
     await client.query(`UPDATE ambulance SET status='RESERVED' WHERE ambulance_id=$1`,[amb]);
-    const r=await client.query(`INSERT INTO ambulance_booking(patient_id,ambulance_id,booking_date,booking_time,pickup_location,destination,notes) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,[patientId,amb,booking_date,booking_time,pickup_location.trim(),destination.trim(),notes||null]);
+    const r=await client.query(`INSERT INTO ambulance_booking(patient_id,ambulance_id,booking_date,booking_time,pickup_location,destination,notes,mapped_distance_km) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,[patientId,amb,booking_date,booking_time,pickup,dest,notes||null,mappedDistance]);
     await client.query('COMMIT'); res.status(201).json(r.rows[0]);
   }catch(e){await client.query('ROLLBACK').catch(()=>{});console.error(e);res.status(500).json({message:'Failed to submit ambulance request'});}finally{client.release();}
 };
@@ -86,7 +95,11 @@ const updateBooking = async (req,res) => {
     }
     if(nextStatus==='IN_SERVICE'){ const r=await client.query(`UPDATE ambulance_booking SET status='IN_SERVICE', assigned_staff_id=$1 WHERE booking_id=$2 RETURNING *`,[req.user.id,id]); await client.query('COMMIT'); return res.json(r.rows[0]); }
     if(nextStatus==='COMPLETED'){
-      const distance=Number(actual_distance_km); if(!Number.isFinite(distance)||distance<=0){await client.query('ROLLBACK');return res.status(400).json({message:'Actual total distance (km) is required after the service.'});}
+      let distance=Number(actual_distance_km);
+      if(!Number.isFinite(distance)||distance<=0){
+        distance = current.mapped_distance_km!=null ? Number(current.mapped_distance_km) : NaN;
+      }
+      if(!Number.isFinite(distance)||distance<=0){await client.query('ROLLBACK');return res.status(400).json({message:'Actual total distance (km) is required after the service.'});}
       const amount=Math.round(distance*Number(current.rate_per_km)*100)/100;
       const r=await client.query(`UPDATE ambulance_booking SET status='COMPLETED', actual_distance_km=$1, final_amount=$2, assigned_staff_id=$3, completed_at=COALESCE(completed_at,CURRENT_TIMESTAMP) WHERE booking_id=$4 RETURNING *`,[distance,amount,req.user.id,id]);
       let bill;

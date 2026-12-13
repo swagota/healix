@@ -12,8 +12,9 @@ const STAFF_NAV_BY_SUBTYPE = {
   'pharmacy staff': [['overview','⌂','Overview'],['patients','♙','Patients'],['doctors','✚','Doctors'],['prescriptions','✚','Prescriptions'],['medicines','▤','Medicines'],['profile','◎','My Profile']],
   'reception staff': [['overview','⌂','Overview'],['patients','♙','Patients'],['doctors','✚','Doctors'],['appointments','◷','Appointments'],['profile','◎','My Profile']],
   'receptionist': [['overview','⌂','Overview'],['patients','♙','Patients'],['doctors','✚','Doctors'],['appointments','◷','Appointments'],['profile','◎','My Profile']],
-  'nursing staff': [['overview','⌂','Overview'],['patients','♙','Patients'],['doctors','✚','Doctors'],['appointments','◷','Appointments'],['records','▣','Medical Records'],['lab','⌁','Laboratory'],['surgeries','◇','Surgeries'],['profile','◎','My Profile']],
-  'nurse': [['overview','⌂','Overview'],['patients','♙','Patients'],['doctors','✚','Doctors'],['appointments','◷','Appointments'],['records','▣','Medical Records'],['lab','⌁','Laboratory'],['surgeries','◇','Surgeries'],['profile','◎','My Profile']],
+  'nursing staff': [['overview','⌂','Overview'],['patients','♙','Patients'],['doctors','✚','Doctors'],['appointments','◷','Appointments'],['records','▣','Medical Records'],['lab','⌁','Laboratory'],['surgeries','◇','Surgeries'],['wards','▤','Wards'],['beds','▥','Bed Assignments'],['profile','◎','My Profile']],
+  'nurse': [['overview','⌂','Overview'],['patients','♙','Patients'],['doctors','✚','Doctors'],['appointments','◷','Appointments'],['records','▣','Medical Records'],['lab','⌁','Laboratory'],['surgeries','◇','Surgeries'],['wards','▤','Wards'],['beds','▥','Bed Assignments'],['profile','◎','My Profile']],
+  'ward staff': [['overview','⌂','Overview'],['patients','♙','Patients'],['wards','▤','Wards'],['beds','▥','Bed Assignments'],['profile','◎','My Profile']],
   'ambulance staff': [['overview','⌂','Overview'],['ambulances','🚑','Ambulances'],['ambulance-bookings','◷','Ambulance Bookings'],['profile','◎','My Profile']],
   'support staff': [['overview','⌂','Overview'],['patients','♙','Patients'],['doctors','✚','Doctors'],['appointments','◷','Appointments'],['profile','◎','My Profile']],
   'general staff': [['overview','⌂','Overview'],['patients','♙','Patients'],['doctors','✚','Doctors'],['appointments','◷','Appointments'],['profile','◎','My Profile']],
@@ -29,11 +30,18 @@ const ROLE_NAV = {
   patient: [['overview','⌂','Overview'],['appointments','◷','Appointments'],['records','▣','Medical Records'],['prescriptions','✚','Prescriptions'],['lab','⌁','Lab Tests'],['bills','৳','Bills'],['ambulance-bookings','🚑','Ambulance'],['surgeries','◇','Surgeries'],['profile','◎','My Profile']],
   doctor: [['overview','⌂','Overview'],['appointments','◷','Appointments'],['patients','♙','Patients'],['records','▣','Medical Records'],['prescriptions','✚','Prescriptions'],['surgeries','◇','Surgeries'],['profile','◎','My Profile']],
   staff: STAFF_NAV_BY_SUBTYPE['general staff'],
-  admin: [['overview','⌂','Dashboard'],['patients','♙','Patients'],['doctors','✚','Doctors'],['staff','◉','Staff'],['departments','▦','Departments'],['specializations','✦','Specializations'],['schedules','◫','Doctor Schedules'],['wards','▤','Wards'],['beds','▥','Bed Assignments'],['rooms','▥','Rooms'],['time-slots','◷','Time Slots'],['medicines','▧','Medicines'],['reports','▥','Reports'],['ambulances','🚑','Ambulances'],['lab-tests','⌁','Lab Tests'],['profile','◎','Admin Profile']]
+  admin: [['overview','⌂','Dashboard'],['patients','♙','Patients'],['doctors','✚','Doctors'],['staff','◉','Staff'],['departments','▦','Departments'],['specializations','✦','Specializations'],['schedules','◫','Doctor Schedules'],['wards','▤','Wards'],['surgeries','◇','Surgeries'],['beds','▥','Bed Assignments'],['rooms','▥','Rooms'],['time-slots','◷','Time Slots'],['medicines','▧','Medicines'],['reports','▥','Reports'],['ambulances','🚑','Ambulances'],['lab-tests','⌁','Lab Tests'],['profile','◎','Admin Profile']]
 };
 
 const STAFF_MANAGER_ROLES = ['hr','hr staff','hr manager','senior staff','staff manager','manager'];
-const getStaffSubtype = session => String(session?.user?.role || 'general staff').trim().toLowerCase();
+const normalizeStaffRole = value => String(value ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+const getStaffSubtype = session => normalizeStaffRole(
+  session?.user?.staff_role ??
+  session?.staff_role ??
+  session?.user?.staffRole ??
+  session?.staffRole ??
+  'general staff'
+);
 const getStaffNav = session => STAFF_NAV_BY_SUBTYPE[getStaffSubtype(session)] || STAFF_NAV_BY_SUBTYPE['general staff'];
 
 
@@ -63,10 +71,14 @@ const doctorPatientCols = [
 const doctorCols = [
   { key: 'doctor_id', label: 'ID' }, { key: 'doctor_name', label: 'Doctor', render: r => `Dr. ${r.doctor_name}` }, 
   { key: 'doctor_phone', label: 'Phone' }, { key: 'doctor_email', label: 'Email' }, 
+  { key: 'room_no', label: 'Permanent Room', render: r => r.room_no || 'Not assigned' },
+  { key: 'day', label: 'Day', render: r => r.day || '—' },
+  { key: 'start_time', label: 'Start', render: r => r.start_time ? String(r.start_time).slice(0,5) : '—' },
+  { key: 'end_time', label: 'End', render: r => r.end_time ? String(r.end_time).slice(0,5) : '—' },
   { key: 'consultation_fee', label: 'Fee', render: r => money(r.consultation_fee) }
 ];
 const staffCols = [
-  { key: 'staff_id', label: 'ID' }, { key: 'staff_name', label: 'Staff' }, { key: 'role', label: 'Role' }, 
+  { key: 'staff_id', label: 'ID' }, { key: 'staff_name', label: 'Staff' }, { key: 'staff_role', label: 'Role' }, 
   { key: 'staff_phone', label: 'Phone' }, { key: 'staff_email', label: 'Email' }, 
   { key: 'staff_salary', label: 'Salary', render: r => money(r.staff_salary) }
 ];
@@ -75,7 +87,7 @@ const appointmentCols = [
   { key: 'doctor_name', label: 'Doctor', render: r => r.doctor_name ? `Dr. ${r.doctor_name}` : '—' }, 
   { key: 'appointment_date', label: 'Date', render: r => dateOnly(r.appointment_date) }, 
   { key: 'room_no', label: 'Room' }, 
-  { key: 'start_time', label: 'Time', render: r => r.start_time ? `${String(r.start_time).slice(0, 5)}–${String(r.end_time).slice(0, 5)}` : '—' }, 
+  { key: 'start_time', label: 'Time', render: r => r.visit_start_time ? `${String(r.visit_start_time).slice(0, 5)}–${String(r.visit_end_time).slice(0, 5)}` : (r.start_time ? `${String(r.start_time).slice(0, 5)}–${String(r.end_time).slice(0, 5)} (pending)` : '—') }, 
   { key: 'status', label: 'Status', render: r => <Status value={r.status} /> }
 ];
 const recordCols = [
@@ -94,14 +106,18 @@ const prescriptionCols = [
   { key: 'dosage', label: 'Dosage' }, { key: 'frequency', label: 'Frequency' }, { key: 'duration', label: 'Duration' }
 ];
 const patientBillCols = [
-  { key: 'bill_id', label: 'Bill' }, { key: 'ambulance_booking_id', label: 'Service', render: r => r.ambulance_booking_id ? 'Ambulance' : 'Hospital' }, { key: 'total_amount', label: 'Amount', render: r => money(r.total_amount) }, 
-  { key: 'payment_method', label: 'Method' }, { key: 'payment_status', label: 'Status', render: r => <Status value={r.payment_status} /> }, 
+  { key: 'bill_id', label: 'Bill' },
+  { key: 'ambulance_booking_id', label: 'Service', render: r => r.lab_request_id ? `Lab: ${r.lab_test_name || 'Test'}` : (r.ambulance_booking_id ? 'Ambulance' : (r.service_type ? r.service_type.split(',').map(x => x === 'LAB' ? 'Lab' : x === 'WARD' ? 'Ward' : x === 'CONSULTATION' ? 'Consultation' : x).join(', ') : 'Consultation')) },
+  { key: 'consultation_fee', label: 'Consultation fee', render: r => r.service_type && String(r.service_type).toUpperCase().includes('CONSULTATION') ? money(r.consultation_fee ?? r.total_amount) : '—' },
+  { key: 'total_amount', label: 'Amount', render: r => money(r.total_amount) },
+  { key: 'payment_method', label: 'Method' }, { key: 'payment_status', label: 'Status', render: r => <Status value={r.payment_status} /> },
   { key: 'payment_date', label: 'Paid on', render: r => dateOnly(r.payment_date) }
 ];
 const billCols = [
-  { key: 'bill_id', label: 'Bill' }, { key: 'ambulance_booking_id', label: 'Service', render: r => r.ambulance_booking_id ? 'Ambulance' : 'Consultation' }, { key: 'patient_name', label: 'Patient' }, { key: 'doctor_name', label: 'Doctor' }, 
-  { key: 'appointment_date', label: 'Visit', render: r => dateOnly(r.appointment_date) }, 
-  { key: 'total_amount', label: 'Amount', render: r => money(r.total_amount) }, 
+  { key: 'bill_id', label: 'Bill' }, { key: 'ambulance_booking_id', label: 'Service', render: r => r.lab_request_id ? `Lab: ${r.lab_test_name || 'Test'}` : (r.ambulance_booking_id ? 'Ambulance' : (r.service_type ? r.service_type.split(',').map(x => x === 'LAB' ? 'Lab' : x === 'WARD' ? 'Ward' : x === 'CONSULTATION' ? 'Consultation' : x).join(', ') : 'Consultation')) }, { key: 'patient_name', label: 'Patient' }, { key: 'doctor_name', label: 'Doctor' },
+  { key: 'appointment_date', label: 'Visit', render: r => dateOnly(r.appointment_date) },
+  { key: 'consultation_fee', label: 'Consultation fee', render: r => r.service_type && String(r.service_type).toUpperCase().includes('CONSULTATION') ? money(r.consultation_fee ?? r.total_amount) : '—' },
+  { key: 'total_amount', label: 'Amount', render: r => money(r.total_amount) },
   { key: 'payment_status', label: 'Status', render: r => <Status value={r.payment_status} /> }
 ];
 const ambulanceBookingCols = [
@@ -125,7 +141,8 @@ const surgeryCols = [
   { key: 'surgery_id', label: 'ID' }, { key: 'surgery_name', label: 'Surgery' }, 
   { key: 'patient_name', label: 'Patient' }, { key: 'doctor_name', label: 'Doctor' }, 
   { key: 'surgery_date', label: 'Date', render: r => dateOnly(r.surgery_date) }, 
-  { key: 'cost', label: 'Cost', render: r => money(r.cost) }, { key: 'status', label: 'Status', render: r => <Status value={r.status} /> }
+  { key: 'cost', label: 'Cost', render: r => money(r.cost) }, { key: 'status', label: 'Status', render: r => <Status value={r.status} /> },
+  { key: 'completed_at', label: 'Completed', render: r => dateOnly(r.completed_at) }
 ];
 const departmentCols = [
   { key: 'department_id', label: 'ID' }, { key: 'department_name', label: 'Department' }, { key: 'floor', label: 'Floor' }
@@ -139,7 +156,8 @@ const scheduleCols = [
 ];
 const wardCols = [
   { key: 'ward_id', label: 'ID' }, { key: 'ward_name', label: 'Ward' }, { key: 'ward_type', label: 'Type' }, 
-  { key: 'floor', label: 'Floor' }, { key: 'total_bed', label: 'Beds' }, { key: 'available_bed', label: 'Available' }
+  { key: 'floor', label: 'Floor' }, { key: 'total_bed', label: 'Beds' }, { key: 'available_bed', label: 'Available' },
+  { key: 'daily_charge', label: 'Daily charge', render: r => Number(r.daily_charge) > 0 ? money(r.daily_charge) : 'Default' }
 ];
 const bedCols = [
   { key: 'bed_assignment_id', label: 'ID' }, { key: 'patient_name', label: 'Patient' }, { key: 'ward_name', label: 'Ward' }, 
@@ -167,26 +185,32 @@ const labRequestCols = [
   { key: 'request_id', label: 'ID' }, { key: 'request_date', label: 'Requested', render: r => dateOnly(r.request_date) },
   { key: 'patient_name', label: 'Patient' }, { key: 'test_name', label: 'Test' }, { key: 'staff_name', label: 'Staff' },
   { key: 'scheduled_date', label: 'Scheduled', render: r => r.scheduled_date ? `${dateOnly(r.scheduled_date)}${r.scheduled_time ? ` · ${String(r.scheduled_time).slice(0,5)}` : ''}` : 'Not scheduled' },
-  { key: 'status', label: 'Status', render: r => <Status value={r.status} /> }, { key: 'result', label: 'Result' }
+  { key: 'status', label: 'Status', render: r => <Status value={r.status} /> },
+  { key: 'bill_id', label: 'Bill', render: r => r.bill_id ? `#${r.bill_id} · ${money(r.bill_amount)} · ${r.payment_status || 'Pending'}` : 'Not created' },
+  { key: 'result', label: 'Result' }
 ];
 
 const GENDER_OPTIONS = ['Male', 'Female', 'Other'];
 const BLOOD_OPTIONS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 const CREATEABLE_STAFF_ROLES = [
   'General Staff', 'Front Desk Staff', 'Admission Staff', 'Billing Staff',
-  'Lab Staff', 'Pharmacy Staff', 'Ambulance Staff', 'Reception Staff', 'Nursing Staff', 'Support Staff'
+  'Lab Staff', 'Pharmacy Staff', 'Ambulance Staff', 'Reception Staff', 'Nursing Staff', 'Ward Staff', 'Support Staff'
 ];
-const canManageStaffAccounts = session => session?.role === 'staff' && STAFF_MANAGER_ROLES.includes(String(session?.user?.role || '').trim().toLowerCase());
+// Must match the CHECK (status IN (...)) constraint on bed_assignment in
+// database/schema.sql.
+const BED_STATUS_OPTIONS = ['ADMITTED', 'DISCHARGED', 'CANCELLED'];
+const canManageStaffAccounts = session =>
+  normalizeStaffRole(session?.role) === 'staff' &&
+  STAFF_MANAGER_ROLES.includes(getStaffSubtype(session));
 
 const ADMIN_CONFIG = {
   patients: { title: 'Patients', endpoint: '/patients', columns: patientCols, form: [['patient_name', 'Full name'], ['patient_gender', 'Gender', 'gender'], ['dob', 'Date of birth', 'date'], ['patient_phone', 'Phone'], ['address', 'Address'], ['blood_group', 'Blood group'], ['patient_password', 'Password', 'password']] },
-  doctors: { title: 'Doctors', endpoint: '/doctors', columns: doctorCols, form: [['doctor_name', 'Name'], ['doctor_gender', 'Gender', 'gender'], ['doctor_phone', 'Phone'], ['doctor_email', 'Email'], ['doctor_password', 'Password', 'password'], ['doctor_salary', 'Salary', 'number'], ['consultation_fee', 'Consultation fee', 'number'], ['department_id', 'Department', 'select', '/departments', 'department_id', 'department_name'], ['specialization_id', 'Specialization', 'select', '/specializations', 'specialization_id', 'specialization_name']] },
-  staff: { title: 'Staff', endpoint: '/admin-data/staff', columns: staffCols, form: [['staff_name', 'Name'], ['staff_password', 'Password', 'password'], ['role', 'Role'], ['staff_phone', 'Phone'], ['staff_email', 'Email'], ['staff_salary', 'Salary', 'number']] },
+  doctors: { title: 'Doctors', endpoint: '/doctors', columns: doctorCols, form: [['doctor_name', 'Name'], ['doctor_gender', 'Gender', 'gender'], ['doctor_phone', 'Phone'], ['doctor_email', 'Email'], ['doctor_password', 'Password', 'password'], ['doctor_salary', 'Salary', 'number'], ['consultation_fee', 'Consultation fee', 'number'], ['department_id', 'Department', 'select', '/departments', 'department_id', 'department_name'], ['specialization_id', 'Specialization', 'select', '/specializations', 'specialization_id', 'specialization_name'], ['room_id', 'Permanent Room', 'select', '/rooms', 'room_id', 'room_no'], ['slot_id', 'Permanent Time Slot', 'select', '/time-slots', 'slot_id', 'slotLabel']] },
+  staff: { title: 'Staff', endpoint: '/admin-data/staff', columns: staffCols, form: [['staff_name', 'Name'], ['staff_password', 'Password', 'password'], ['staff_role', 'Role'], ['staff_phone', 'Phone'], ['staff_email', 'Email'], ['staff_salary', 'Salary', 'number']] },
   appointments: { title: 'Appointments', endpoint: '/appointments', columns: appointmentCols, form: [['appointment_date', 'Date', 'date'], ['status', 'Status'], ['patient_id', 'Patient', 'select', '/patients', 'patient_id', 'patient_name'], ['assignment_id', 'Doctor / room / slot', 'select', '/doctor-room-slots', 'assignment_id', 'scheduleLabel']] },
   departments: { title: 'Departments', endpoint: '/admin-data/departments', columns: departmentCols, form: [['department_name', 'Department name'], ['floor', 'Floor', 'number']] },
   specializations: { title: 'Specializations', endpoint: '/admin-data/specializations', columns: specializationCols, form: [['specialization_name', 'Specialization name']] },
   schedules: { title: 'Doctor schedules', endpoint: '/doctor-room-slots', columns: scheduleCols, form: [['doctor_id', 'Doctor', 'select', '/doctors', 'doctor_id', 'doctor_name'], ['room_id', 'Room', 'select', '/rooms', 'room_id', 'room_no'], ['slot_id', 'Time slot', 'select', '/time-slots', 'slot_id', 'slotLabel']] },
-  //wards: { title: 'Wards', endpoint: '/admin-data/wards', columns: wardCols, form: [['ward_name', 'Ward name'], ['ward_type', 'Ward type'], ['floor', 'Floor', 'number'], ['total_bed', 'Total beds', 'number'], ['available_bed', 'Available beds', 'number'], ['discharge_date', 'Discharge date', 'date']] },
   wards:{
   title:'Wards',
   endpoint:'/admin-data/wards',
@@ -197,16 +221,16 @@ const ADMIN_CONFIG = {
     ['floor','Floor','number'],
     ['total_bed','Total beds','number'],
     ['available_bed','Available beds','number'],
-    ['department_id','Department','select','/departments','department_id','department_name'] 
+    ['daily_charge','Daily charge (leave blank for default)','number']
   ]
 },
 
-  beds: { title: 'Bed assignments', endpoint: '/admin-data/bed-assignments', columns: bedCols, form: [['patient_id', 'Patient', 'select', '/patients', 'patient_id', 'patient_name'], ['ward_id', 'Ward', 'select', '/wards', 'ward_id', 'ward_name'], ['admission_date', 'Admission date', 'date'], ['discharge_date', 'Discharge date', 'date'], ['status', 'Status']] },
+  beds: { title: 'Bed assignments', endpoint: '/admin-data/bed-assignments', columns: bedCols, form: [['patient_id', 'Patient', 'select', '/patients', 'patient_id', 'patient_name'], ['ward_id', 'Ward', 'select', '/wards', 'ward_id', 'ward_name'], ['admission_date', 'Admission date', 'date'], ['discharge_date', 'Discharge date', 'date'], ['status', 'Status', 'enum', BED_STATUS_OPTIONS]] },
   rooms: { title: 'Rooms', endpoint: '/admin-data/rooms', columns: roomCols, form: [['room_no', 'Room no'], ['room_type', 'Room type'], ['floor', 'Floor', 'number']] },
   'time-slots': { title: 'Time slots', endpoint: '/admin-data/time-slots', columns: timeSlotCols, form: [['day', 'Day'], ['start_time', 'Start time', 'time'], ['end_time', 'End time', 'time']] },
   medicines: { title: 'Medicines', endpoint: '/admin-data/medicines', columns: medicineCols, form: [['medicine_name', 'Medicine name'], ['generic_name', 'Generic name'], ['unit_price', 'Unit price', 'number'], ['stock_quantity', 'Stock quantity', 'number'], ['reorder_level', 'Reorder level', 'number']] },
   'lab-tests': { title: 'Lab tests', endpoint: '/lab-tests', columns: labTestCols, form: [['test_name', 'Test name'], ['cost', 'Cost', 'number'], ['description', 'Description'], ['manufactured_by', 'Manufactured by']] },
-  lab: { title: 'Laboratory requests', endpoint: '/lab-requests', columns: labRequestCols, form: [['request_date', 'Request date', 'date'], ['status', 'Status'], ['staff_id', 'Staff', 'select', '/admin-data/staff', 'staff_id', 'staff_name'], ['scheduled_date', 'Scheduled date', 'date'], ['scheduled_time', 'Scheduled time', 'time'], ['result', 'Result'], ['test_id', 'Lab test', 'select', '/lab-tests', 'test_id', 'test_name']] },
+  lab: { title: 'Laboratory requests', endpoint: '/lab-requests', columns: labRequestCols, form: [['request_date', 'Request date', 'date'], ['status', 'Status'], ['patient_id', 'Patient', 'select', '/patients', 'patient_id', 'patient_name'], ['staff_id', 'Staff', 'select', '/admin-data/staff', 'staff_id', 'staff_name'], ['scheduled_date', 'Scheduled date', 'date'], ['scheduled_time', 'Scheduled time', 'time'], ['result', 'Result'], ['test_id', 'Lab test', 'select', '/lab-tests', 'test_id', 'test_name']] },
   records: { title: 'Medical records', endpoint: '/medical-records', columns: recordCols, form: [['diagnosis', 'Diagnosis'], ['treatment', 'Treatment'], ['admission_date', 'Admission date', 'date'], ['patient_id', 'Patient', 'select', '/patients', 'patient_id', 'patient_name']] },
   prescriptions: { title: 'Prescriptions', endpoint: '/prescriptions', columns: prescriptionBaseCols, form: [['date', 'Date', 'date'], ['advice', 'Advice'], ['record_id', 'Medical record', 'select', '/medical-records', 'record_id', 'recordLabel']] },
   surgeries: { title: 'Surgeries', endpoint: '/surgeries', columns: surgeryCols, form: [['surgery_name', 'Surgery name'], ['surgery_type', 'Surgery type'], ['status', 'Status'], ['cost', 'Cost', 'number'], ['surgery_date', 'Surgery date', 'date'], ['patient_id', 'Patient', 'select', '/patients', 'patient_id', 'patient_name'], ['doctor_id', 'Doctor', 'select', '/doctors', 'doctor_id', 'doctor_name']] },
@@ -549,6 +573,11 @@ function SelectField({ label, value, setValue, options, placeholder }) {
 
 function DashboardShell({ session, view, setView, logout }) {
   const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const handler = e => { if (e.detail) setView(e.detail); };
+    window.addEventListener('healix:navigate', handler);
+    return () => window.removeEventListener('healix:navigate', handler);
+  }, [setView]);
   const nav = session.role === 'staff'
     ? getStaffNav(session)
     : (ROLE_NAV[session.role] || ROLE_NAV.patient);
@@ -588,7 +617,7 @@ function DashboardShell({ session, view, setView, logout }) {
         </header>
         <div className="dash-content">
           <PageTitle session={session} view={view} setView={setView} />
-          <ViewRouter session={session} view={view} setView={setView} />
+          <ViewRouter key={`${session.role}:${view}`} session={session} view={view} setView={setView} />
         </div>
       </main>
     </div>
@@ -606,6 +635,11 @@ function PageTitle({ session, view, setView }) {
       {session.role === 'patient' && view === 'overview' && (
         <button className="primary-btn" onClick={() => setView('appointments')}>
           + Book appointment
+        </button>
+      )}
+      {canManageStaffAccounts(session) && view === 'overview' && (
+        <button className="primary-btn" onClick={() => setView('staff-management')}>
+          + Add Staff
         </button>
       )}
     </div>
@@ -628,7 +662,7 @@ function PatientViews({ session, view, setView }) {
     case 'bills': return <PatientBills patientId={id} />;
     case 'ambulance-bookings': return <PatientAmbulance patientId={id} />;
     case 'lab': return <PatientLabRequests patientId={id} />;
-    case 'surgeries': return <ScopedTable title="My surgeries" endpoint={`/patients/${id}/surgeries`} columns={surgeryCols} />;
+    case 'surgeries': return <SurgeryList title="My surgeries" endpoint={`/patients/${id}/surgeries`} />;
     case 'profile': return <ProfilePage session={session} />;
     default: return <PatientOverview session={session} setView={setView} />;
   }
@@ -657,9 +691,10 @@ function PatientBills({ patientId }) {
 
   return <div className="stack">
     <Section title="My bills" subtitle="Review your charges and pay your outstanding bills with bKash." action={<span className="record-count">{state.data?.length || 0} records</span>}>
-      {msg && <div className={msg.toLowerCase().includes('successful') ? 'success-box' : 'error-box'} style={{marginBottom:'14px'}}>{msg}</div>}
+      <TransientMessage message={msg} success={msg.toLowerCase().includes('successful')} className="message-spacing" />
       <DataState state={state} render={rows => <Table rows={rows} columns={patientBillCols} actions={r => {
         const unpaid = !['Paid', 'Completed'].includes(String(r.payment_status));
+        if (unpaid && r.awaiting_discharge) return <span className="paid-note" title="Ward bills can be paid only after discharge">Pay after discharge</span>;
         return unpaid ? <button className="primary-btn small" onClick={() => setSelected(r)}>Pay now</button> : <span className="paid-note">Paid</span>;
       }} />} />
     </Section>
@@ -669,7 +704,7 @@ function PatientBills({ patientId }) {
 
 function SandboxPaymentModal({ row, busy, onClose, onPay }) {
   const [form, setForm] = useState({ number: '', reference: '' });
-  const valid = /^01[3-9]\d{8}$/.test(form.number) && form.reference.trim().length >= 4;
+  const valid = /^01\d{9}$/.test(form.number) && form.reference.trim().length >= 1;
   return <Modal title={`bKash Payment · Bill #${row.bill_id}`}>
     <form className="modal-form" onSubmit={e => { e.preventDefault(); if (valid) onPay(form); }}>
             <div className="info" style={{marginBottom:'15px'}}><span>Patient · Amount</span><b>{row.patient_name || 'My bill'} · {money(row.total_amount)}</b></div>
@@ -710,10 +745,29 @@ function PatientAppointments({ id }) {
   return (
     <div className="stack">
       <AppointmentBooking patientId={id} />
+      <PatientRecommendations patientId={id} />
       <ScopedTable title="My appointments" endpoint={`/patients/${id}/appointments`} columns={appointmentCols} />
     </div>
   );
 }
+
+function PatientRecommendations({ patientId }) {
+  const [refresh,setRefresh]=useState(0);
+  const state=useFetch(`/patients/${patientId}/recommendations`,true,refresh);
+  const [msg,setMsg]=useState('');
+  const respond=async(type,id,action)=>{setMsg('');try{const r=await api.post(`/${type}-suggestions/${id}/respond`,{action});setMsg(r.message);setRefresh(x=>x+1);}catch(e){setMsg(e.message)}};
+  const data=state.data||{lab_tests:[],admissions:[]};
+  if(!state.loading && !data.lab_tests?.length && !data.admissions?.length && !msg) return null;
+  return <Section title="Doctor recommendations" subtitle="Accept the hospital services you want to proceed with, or decline them.">
+    {msg&&<div className={msg.toLowerCase().includes('accepted')||msg.toLowerCase().includes('scheduled')?'success-box':'error-box'} style={{marginBottom:'12px'}}>{msg}</div>}
+    {state.loading?<Loader/>:<div className="stack">
+      {data.lab_tests?.map(r=><div className="info" key={`lab-${r.suggestion_id}`}><span>Lab test · {r.test_name}</span><b>{dateOnly(r.scheduled_date)} · {String(r.scheduled_time||'').slice(0,5)} · {money(r.cost||0)} <span className="row-actions"><button onClick={()=>respond('lab',r.suggestion_id,'ACCEPT')}>Accept</button><button className="danger" onClick={()=>respond('lab',r.suggestion_id,'DECLINE')}>Decline</button></span></b></div>)}
+      {data.admissions?.map(r=><div className="info" key={`adm-${r.suggestion_id}`}><span>Ward admission · {r.ward_name}</span><b>{r.reason||'Admission recommended'} · {Number(r.available_bed)>0?`${r.available_bed} bed(s) currently available`:'No bed currently available'} <span className="row-actions">{Number(r.available_bed)>0&&r.status==='SUGGESTED'&&<button onClick={()=>respond('admission',r.suggestion_id,'ACCEPT')}>Accept</button>}{r.status==='SUGGESTED'&&<button className="danger" onClick={()=>respond('admission',r.suggestion_id,'DECLINE')}>Decline</button>}</span></b></div>)}
+    </div>}
+  </Section>;
+}
+
+const AMBULANCE_LOCATIONS=['Bagerhat','Bandarban','Barguna','Barishal','Bhola','Bogura','Brahmanbaria','Chandpur','Chapainawabganj','Chattogram','Chuadanga','Cumilla',"Cox's Bazar",'Dhaka','Dinajpur','Faridpur','Feni','Gaibandha','Gazipur','Gopalganj','Habiganj','Jamalpur','Jashore','Jhalokati','Jhenaidah','Joypurhat','Khagrachhari','Khulna','Kishoreganj','Kurigram','Kushtia','Lakshmipur','Lalmonirhat','Madaripur','Magura','Manikganj','Meherpur','Moulvibazar','Munshiganj','Mymensingh','Naogaon','Narail','Narayanganj','Narsingdi','Natore','Netrokona','Nilphamari','Noakhali','Pabna','Panchagarh','Patuakhali','Pirojpur','Rajbari','Rajshahi','Rangamati','Rangpur','Satkhira','Shariatpur','Sherpur','Sirajganj','Sunamganj','Sylhet','Tangail','Thakurgaon'];
 
 function PatientAmbulance({ patientId }) {
   const [refresh,setRefresh]=useState(0); const fleet=useFetch('/ambulances'); const state=useFetch(`/patients/${patientId}/ambulance-bookings`,true,refresh);
@@ -721,17 +775,17 @@ function PatientAmbulance({ patientId }) {
   const available=Number(fleet.data?.available||0); const rate=Number(fleet.data?.rate_per_km||50);
   const submit=async e=>{e.preventDefault();setBusy(true);setMsg('');try{await api.post(`/patients/${patientId}/ambulance-bookings`,form);setMsg('Ambulance request submitted. Staff will review and approve it.');setForm({booking_date:'',booking_time:'',pickup_location:'',destination:'',notes:''});setRefresh(x=>x+1);}catch(e){setMsg(e.message)}finally{setBusy(false)}};
   return <div className="stack">
-    <Section title="Ambulance booking" subtitle="Request an ambulance for your required date and time. Actual distance is recorded by ambulance staff after the service.">
+    <Section title="Ambulance booking" subtitle="Request an ambulance for your required date and time. Distance for known routes is filled in automatically; staff confirm the exact figure after the service.">
       <div className="info" style={{marginBottom:'15px'}}><span>Ambulances available · Rate</span><b>{available} available · {money(rate)} / km</b></div>
       {available===0 && <div className="error-box">No ambulance is currently available, so a new request cannot be submitted.</div>}
       <form className="form-stack two-fields" onSubmit={submit}>
         <Field label="Required date" type="date" value={form.booking_date} setValue={v=>setForm({...form,booking_date:v})}/><Field label="Required time" type="time" value={form.booking_time} setValue={v=>setForm({...form,booking_time:v})}/>
-        <Field label="Pickup location" value={form.pickup_location} setValue={v=>setForm({...form,pickup_location:v})}/><Field label="Destination" value={form.destination} setValue={v=>setForm({...form,destination:v})}/>
+        <SelectField label="Pickup location" value={form.pickup_location} setValue={v=>setForm({...form,pickup_location:v})} options={AMBULANCE_LOCATIONS}/><SelectField label="Destination" value={form.destination} setValue={v=>setForm({...form,destination:v})} options={AMBULANCE_LOCATIONS}/>
         <Field label="Note (optional)" value={form.notes} setValue={v=>setForm({...form,notes:v})}/><div />
         {msg&&<div className={msg.toLowerCase().includes('submitted')?'success-box':'error-box'}>{msg}</div>}
         <button className="primary-btn full span-two" disabled={busy||available===0}>{busy?'Sending…':'Request ambulance →'}</button>
       </form>
-      <div className="bkash-demo-box" style={{marginTop:'15px'}}><strong>Fare rule</strong><span>Current ambulance rate: {money(rate)} per km. The final bill is calculated from the actual total distance entered by ambulance staff after the service.</span></div>
+      <div className="bkash-demo-box" style={{marginTop:'15px'}}><strong>Fare rule</strong><span>Current ambulance rate: {money(rate)} per km. Distance is auto-filled from the pickup/destination route when known; staff confirm or correct it after the service.</span></div>
     </Section>
     <Section title="My ambulance bookings"><DataState state={state} render={rows=><Table rows={rows} columns={ambulanceBookingCols} actions={r=><span>{r.bill_id ? `${money(r.billed_amount)} · ${r.payment_status}` : '—'}</span>} />} /></Section>
   </div>;
@@ -744,9 +798,10 @@ function AmbulanceStaffBookings() {
 }
 function AmbulanceBookingModal({row,error,onClose,onSave}) {
   const fleet=useFetch('/ambulances').data?.ambulances||[];
-  const [form,setForm]=useState({status:row.status,ambulance_id:row.ambulance_id||'',actual_distance_km:row.actual_distance_km||''});
+  const [form,setForm]=useState({status:row.status,ambulance_id:row.ambulance_id||'',actual_distance_km:row.actual_distance_km||row.mapped_distance_km||''});
   const status=String(form.status).toUpperCase();
   const finalAmount=form.actual_distance_km ? Number(form.actual_distance_km)*Number(row.rate_per_km||50) : 0;
+  const autoFilled=!row.actual_distance_km && row.mapped_distance_km;
   return <Modal title={`Ambulance booking #${row.booking_id}`}><form className="modal-form" onSubmit={async e=>{e.preventDefault();await onSave({...form,ambulance_id:form.ambulance_id?Number(form.ambulance_id):undefined,actual_distance_km:form.actual_distance_km?Number(form.actual_distance_km):undefined})}}>
     <div className="info" style={{marginBottom:'15px'}}><span>Patient · Requested</span><b>{row.patient_name} · {dateOnly(row.booking_date)} · {String(row.booking_time||'').slice(0,5)}</b></div>
     <div className="info" style={{marginBottom:'15px'}}><span>Route</span><b>{row.pickup_location} → {row.destination}</b></div>
@@ -755,8 +810,9 @@ function AmbulanceBookingModal({row,error,onClose,onSave}) {
       <label className="field"><span>Assign ambulance</span><select value={form.ambulance_id} onChange={e=>setForm({...form,ambulance_id:e.target.value})}><option value="">Select ambulance</option>{fleet.filter(a=>a.active && ['AVAILABLE','RESERVED'].includes(a.status) || Number(a.ambulance_id)===Number(row.ambulance_id)).map(a=><option key={a.ambulance_id} value={a.ambulance_id}>{a.ambulance_no} · {a.ambulance_type} · {a.status}</option>)}</select></label>
       <Field label="Actual total distance (km)" type="number" value={form.actual_distance_km} setValue={v=>setForm({...form,actual_distance_km:v})}/>
     </div>
+    {autoFilled&&<div className="info" style={{marginBottom:'15px'}}><span>Auto-filled from route</span><b>{row.pickup_location} → {row.destination} = {row.mapped_distance_km} km (edit if the actual trip differed)</b></div>}
     {status==='COMPLETED'&&<div className="bkash-demo-box"><strong>Final bill</strong><span>{form.actual_distance_km ? `${money(finalAmount)} = ${form.actual_distance_km} km × ${money(row.rate_per_km||50)}/km` : 'Enter actual total distance after service.'}</span></div>}
-    {error&&<div className="error-box">{error}</div>}<div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="primary-btn">Save</button></div>
+    <TransientMessage message={error} /><div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="primary-btn">Save</button></div>
   </form></Modal>;
 }
 
@@ -786,7 +842,7 @@ function PatientLabRequests({ patientId }) {
         <label className="field"><span>Lab test</span><select value={testId} onChange={e => setTestId(e.target.value)} required><option value="">Select test</option>{tests.map(t => <option key={t.test_id} value={t.test_id}>{t.test_name} · {money(t.cost)}</option>)}</select></label>
         <div></div><div></div><button className="primary-btn" disabled={!testId || busy}>{busy ? 'Sending…' : 'Request test →'}</button>
       </form>
-      {msg && <div className={msg.toLowerCase().includes('submitted') ? 'success-box' : 'error-box'}>{msg}</div>}
+      <TransientMessage message={msg} success={msg.toLowerCase().includes('submitted')} />
     </Section>
     <Section title="My lab requests"><DataState state={state} render={rows => <Table rows={rows} columns={labRequestCols} />} /></Section>
   </div>;
@@ -800,6 +856,7 @@ function AppointmentBooking({ patientId }) {
   const [date, setDate] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const capacityState = useFetch(assignment && date ? `/appointment-capacity?assignment_id=${assignment}&date=${date}` : '', Boolean(assignment && date));
 
   const available = assignments.filter(a => !doctor || String(a.doctor_id) === String(doctor));
   const todayStr = new Date().toISOString().split('T')[0];
@@ -849,6 +906,8 @@ function AppointmentBooking({ patientId }) {
           </select>
         </label>
 
+        {assignment && date && capacityState.data && <div className={capacityState.data.full?'error-box':'info'}><span>10-minute capacity</span><b>{capacityState.data.booked}/{capacityState.data.capacity} booked · {capacityState.data.remaining} remaining{capacityState.data.full?' · SLOT FULL':''}</b></div>}
+
         <label className="field">
           <span>Date</span>
           <input 
@@ -861,11 +920,11 @@ function AppointmentBooking({ patientId }) {
           />
         </label>
 
-        <button className="primary-btn" disabled={!assignment || !date || busy}>
+        <button className="primary-btn" disabled={!assignment || !date || busy || capacityState.data?.full}>
           {busy ? 'Sending…' : 'Request →'}
         </button>
       </form>
-      {msg && <div className={msg.includes('success') ? "success-box" : "error-box"} style={{ marginTop: '10px' }}>{msg}</div>}
+      <TransientMessage message={msg} success={msg.includes('success')} className="message-top" />
     </Section>
   );
 }
@@ -877,7 +936,7 @@ function DoctorViews({ session, view }) {
     case 'patients': return <DoctorPatients doctorId={id} />;
     case 'records': return <ScopedTable title="My patients' medical records" endpoint="/medical-records" columns={recordCols} />;
     case 'prescriptions': return <ScopedTable title="Prescriptions" endpoint="/prescriptions" columns={prescriptionBaseCols} />;
-    case 'surgeries': return <ScopedTable title="My surgeries" endpoint={`/doctors/${id}/surgeries`} columns={surgeryCols} />;
+    case 'surgeries': return <SurgeryList title="My surgeries" endpoint={`/doctors/${id}/surgeries`} canComplete />;
     case 'profile': return <DoctorProfile session={session} />;
     default: return <RoleOverview role="doctor" session={session} />;
   }
@@ -890,9 +949,25 @@ function DoctorProfile({ session }) {
 }
 
 function DoctorAppointments({ doctorId }) {
-  const [refresh,setRefresh]=useState(0); const state = useFetch(`/doctors/${doctorId}/appointments`, true, refresh); const [msg,setMsg]=useState('');
-  const complete = async id => { setMsg(''); try { const result=await api.post(`/appointments/${id}/complete`,{}); setMsg(result.message); setRefresh(x=>x+1); } catch(e){setMsg(e.message)} };
-  return <Section title="My appointment queue" subtitle="Complete visits after the consultation. The system checks consultation payment automatically.">{msg&&<div className={msg.toLowerCase().includes('warning')?'error-box':'success-box'}>{msg}</div>}<DataState state={state} render={rows=><Table rows={rows} columns={appointmentCols} actions={r=><div className="row-actions">{['Accepted','Scheduled'].includes(r.status) && <button onClick={()=>complete(r.appointment_id)}>Complete visit</button>}{String(r.status).toLowerCase()==='pending'&&<span>Waiting for staff</span>}</div>} />}/></Section>;
+  const [refresh,setRefresh]=useState(0); const state = useFetch(`/doctors/${doctorId}/appointments`, true, refresh); const [msg,setMsg]=useState(''); const [selected,setSelected]=useState(null);
+  const complete = async payload => { setMsg(''); try { const result=await api.post(`/appointments/${selected.appointment_id}/complete-visit`,payload); setMsg(result.message); setSelected(null); setRefresh(x=>x+1); } catch(e){setMsg(e.message)} };
+  return <><Section title="My appointment queue" subtitle="Each doctor slot is a 10-minute patient queue. Complete the visit and record prescription, advice, lab and admission recommendations.">{msg&&<div className={msg.toLowerCase().includes('completed')?'success-box':'error-box'}>{msg}</div>}<DataState state={state} render={rows=><Table rows={rows} columns={[...appointmentCols,{key:'queue_number',label:'Queue'},{key:'visit_start_time',label:'10-min time',render:r=>r.visit_start_time?`${String(r.visit_start_time).slice(0,5)}–${String(r.visit_end_time).slice(0,5)}`:'Pending staff approval'}]} actions={r=><div className="row-actions">{String(r.status).toLowerCase()==='pending'&&<span>Waiting for staff</span>}{['Accepted','Scheduled'].includes(String(r.status))&&<button onClick={()=>setSelected(r)}>Complete visit</button>}</div>} />}/></Section>{selected&&<DoctorVisitModal row={selected} onClose={()=>setSelected(null)} onSave={complete}/>}</>;
+}
+
+function DoctorVisitModal({row,onClose,onSave}) {
+  const tests=useFetch('/lab-tests').data||[]; const medicines=useFetch('/medicines').data||[]; const wardsState=useFetch('/wards').data; const wards=wardsState?.data||wardsState||[];
+  const [form,setForm]=useState({diagnosis:'',treatment:'',advice:'',medicines:[],lab_tests:[],admission:{required:false,ward_id:'',reason:''}});
+  const addMedicine=()=>setForm(f=>({...f,medicines:[...f.medicines,{medicine_id:'',dosage:'',frequency:'',duration:'',quantity:1}]}));
+  const addLab=()=>setForm(f=>({...f,lab_tests:[...f.lab_tests,{test_id:'',scheduled_date:row.appointment_date,scheduled_time:row.visit_start_time||''}]}));
+  return <Modal title={`Complete visit · ${row.patient_name}`}><form className="modal-form" onSubmit={e=>{e.preventDefault();onSave({...form,medicines:form.medicines.filter(x=>x.medicine_id),lab_tests:form.lab_tests.filter(x=>x.test_id&&x.scheduled_date&&x.scheduled_time),admission:form.admission.required?form.admission:{required:false}})}}>
+    <div className="info"><span>Queue</span><b>#{row.queue_number||'—'} · {row.visit_start_time?`${String(row.visit_start_time).slice(0,5)}–${String(row.visit_end_time).slice(0,5)}`:'—'}</b></div>
+    <div className="modal-grid"><Field label="Diagnosis" value={form.diagnosis} setValue={v=>setForm({...form,diagnosis:v})}/><Field label="Treatment" value={form.treatment} setValue={v=>setForm({...form,treatment:v})}/></div>
+    <Field label="Advice" value={form.advice} setValue={v=>setForm({...form,advice:v})}/><Section title="Prescription medicines" action={<button type="button" className="outline-btn" onClick={addMedicine}>+ Medicine</button>}>{form.medicines.map((m,i)=><div className="modal-grid" key={i}><label className="field"><span>Medicine</span><select value={m.medicine_id} onChange={e=>{const a=[...form.medicines];a[i]={...a[i],medicine_id:e.target.value};setForm({...form,medicines:a})}}><option value="">Select</option>{medicines.map(x=><option key={x.medicine_id} value={x.medicine_id}>{x.medicine_name}</option>)}</select></label><Field label="Dosage" value={m.dosage} setValue={v=>{const a=[...form.medicines];a[i]={...a[i],dosage:v};setForm({...form,medicines:a})}}/><Field label="Frequency" value={m.frequency} setValue={v=>{const a=[...form.medicines];a[i]={...a[i],frequency:v};setForm({...form,medicines:a})}}/><Field label="Duration" value={m.duration} setValue={v=>{const a=[...form.medicines];a[i]={...a[i],duration:v};setForm({...form,medicines:a})}}/></div>)}</Section>
+    <Section title="Suggested lab tests" action={<button type="button" className="outline-btn" onClick={addLab}>+ Lab test</button>}>{form.lab_tests.map((l,i)=><div className="modal-grid" key={i}><label className="field"><span>Test</span><select value={l.test_id} onChange={e=>{const a=[...form.lab_tests];a[i]={...a[i],test_id:e.target.value};setForm({...form,lab_tests:a})}}><option value="">Select</option>{tests.map(x=><option key={x.test_id} value={x.test_id}>{x.test_name} · {money(x.cost)}</option>)}</select></label><Field label="Date" type="date" value={l.scheduled_date} setValue={v=>{const a=[...form.lab_tests];a[i]={...a[i],scheduled_date:v};setForm({...form,lab_tests:a})}}/><Field label="Time" type="time" value={String(l.scheduled_time||'').slice(0,5)} setValue={v=>{const a=[...form.lab_tests];a[i]={...a[i],scheduled_time:v};setForm({...form,lab_tests:a})}}/></div>)}</Section>
+    <Section title="Ward admission recommendation"><label className="check-row"><input type="checkbox" checked={form.admission.required} onChange={e=>setForm({...form,admission:{...form.admission,required:e.target.checked}})}/> Admission required</label>{form.admission.required&&<div className="modal-grid"><div className="info"><span>Bed availability</span><b>{wards.filter(w=>Number(w.available_bed)>0).length ? 'A ward with an available bed can be selected.' : 'Admission is required, but no bed is currently available.'}</b></div><label className="field"><span>Ward</span><select value={form.admission.ward_id} onChange={e=>setForm({...form,admission:{...form.admission,ward_id:e.target.value}})}><option value="">Select available ward</option>{wards.map(w=><option key={w.ward_id} value={w.ward_id}>{w.ward_name} · {w.available_bed||0} bed(s) available</option>)}</select></label><Field label="Reason" value={form.admission.reason} setValue={v=>setForm({...form,admission:{...form.admission,reason:v}})}/></div>}</Section>
+    <div className="info"><span>Consultation fee</span><b>{money(row.consultation_fee||0)} · recorded separately from hospital-service billing</b></div>
+    <div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="primary-btn">Complete visit</button></div>
+  </form></Modal>;
 }
 
 function DoctorPatients({ doctorId }) {
@@ -948,12 +1023,12 @@ function StaffViews({ session, view }) {
   const canView = id => getStaffNav(session).some(([key]) => key === id);
   if (view === 'staff-management') return canManageStaffAccounts(session) ? <StaffAccountManagement /> : <RoleOverview role="staff" session={session} />;
   if (view === 'profile') return <ProfilePage session={session} />;
-  if (view === 'overview') return <RoleOverview role="staff" session={session} />;
+  if (view === 'overview') return <StaffOperationsOverview session={session} />;
   if (!canView(view)) return <RoleOverview role="staff" session={session} />;
 
   switch (view) {
     case 'patients':
-      return ['billing staff','lab staff','lab technician','pharmacy staff','nursing staff','nurse','support staff','general staff','hr','hr staff','hr manager','senior staff','staff manager','manager'].includes(subtype)
+      return ['billing staff','lab staff','lab technician','pharmacy staff','nursing staff','nurse','ward staff','support staff','general staff','hr','hr staff','hr manager','senior staff','staff manager','manager'].includes(subtype)
         ? <ScopedTable title="Patients" endpoint="/patients" columns={patientCols} />
         : <RoleOverview role="staff" session={session} />;
     case 'doctors':
@@ -962,16 +1037,20 @@ function StaffViews({ session, view }) {
       return <StaffAppointments session={session} />;
     case 'wards':
       return <ScopedTable title="Wards" endpoint="/wards" columns={wardCols} />;
+    case 'beds':
+      return <StaffBedAssignments />;
     case 'lab':
       return <StaffLabRequests />;
     case 'medicines':
-      return <ScopedTable title="Medicines" endpoint="/medicines" columns={medicineCols} />;
+      return subtype === 'pharmacy staff'
+        ? <AdminCrud config={ADMIN_CONFIG.medicines} />
+        : <ScopedTable title="Medicines" endpoint="/medicines" columns={medicineCols} />;
     case 'prescriptions':
       return <ScopedTable title="Prescriptions" endpoint="/prescriptions" columns={prescriptionBaseCols} />;
     case 'records':
       return <ScopedTable title="Medical records" endpoint="/medical-records" columns={recordCols} />;
     case 'surgeries':
-      return <ScopedTable title="Surgeries" endpoint="/surgeries" columns={surgeryCols} />;
+      return <SurgeryList title="Surgeries" endpoint="/surgeries" />;
     case 'bills':
       return <StaffBilling />;
     case 'ambulances':
@@ -986,7 +1065,7 @@ function StaffViews({ session, view }) {
 function StaffAccountManagement() {
   const [refresh, setRefresh] = useState(0);
   const state = useFetch('/staff', true, refresh);
-  const [form, setForm] = useState({ staff_name: '', staff_phone: '', staff_email: '', role: 'General Staff', staff_salary: '', staff_password: '' });
+  const [form, setForm] = useState({ staff_name: '', staff_phone: '', staff_email: '', staff_role: 'General Staff', staff_salary: '', staff_password: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
@@ -1000,7 +1079,7 @@ function StaffAccountManagement() {
         staff_salary: form.staff_salary === '' ? null : Number(form.staff_salary)
       });
       setMsg(result.message || 'Staff account created successfully.');
-      setForm({ staff_name: '', staff_phone: '', staff_email: '', role: 'General Staff', staff_salary: '', staff_password: '' });
+      setForm({ staff_name: '', staff_phone: '', staff_email: '', staff_role: 'General Staff', staff_salary: '', staff_password: '' });
       setRefresh(x => x + 1);
     } catch (e) {
       setMsg(e.message || 'Failed to create staff account.');
@@ -1014,10 +1093,10 @@ function StaffAccountManagement() {
           <Field label="Full name" value={form.staff_name} setValue={v => change('staff_name', v)} />
           <Field label="Phone number" value={form.staff_phone} setValue={v => change('staff_phone', v)} />
           <Field label="Email" type="email" value={form.staff_email} setValue={v => change('staff_email', v)} />
-          <SelectField label="Staff role" value={form.role} setValue={v => change('role', v)} options={CREATEABLE_STAFF_ROLES} placeholder="Select staff role" />
+          <SelectField label="Staff role" value={form.staff_role} setValue={v => change('staff_role', v)} options={CREATEABLE_STAFF_ROLES} placeholder="Select staff role" />
           <Field label="Salary" type="number" value={form.staff_salary} setValue={v => change('staff_salary', v)} />
           <Field label="Temporary password" type="password" value={form.staff_password} setValue={v => change('staff_password', v)} placeholder="Minimum 8 characters" />
-          {msg && <div className={(msg.toLowerCase().includes('success') || msg.toLowerCase().includes('created')) ? 'success-box span-two' : 'error-box span-two'}>{msg}</div>}
+          <TransientMessage message={msg} success={msg.toLowerCase().includes('success') || msg.toLowerCase().includes('created')} className="span-two" />
           <button className="primary-btn full span-two" disabled={busy}>{busy ? 'Creating…' : 'Create staff account →'}</button>
         </form>
       </Section>
@@ -1042,9 +1121,15 @@ function StaffAppointments({ session }) {
       setRefresh(x => x + 1);
     } catch (e) { setMsg(e.message || 'Could not update appointment.'); }
   };
-  return <Section title="Appointments" subtitle={canUpdate ? 'Review and process appointment requests assigned to your staff role.' : 'Read-only appointment information for your staff role.'}>
-    {msg && <div className="error-box">{msg}</div>}
-    <DataState state={state} render={rows => <Table rows={rows} columns={appointmentCols} actions={canUpdate ? (r => <div className="row-actions">{String(r.status).toLowerCase()==='pending' && <><button onClick={() => act(r.appointment_id,'Accepted')}>Accept</button><button className="danger" onClick={() => act(r.appointment_id,'Cancelled')}>Decline</button></>}</div>) : undefined} />} />
+  return <Section title="Appointments" subtitle={canUpdate ? 'Review requests. Each accepted patient receives the next 10-minute position; once the slot is full, pending requests cannot be accepted.' : 'Read-only appointment information for your staff role.'}>
+    <TransientMessage message={msg} />
+    <DataState state={state} render={rows => <Table rows={rows} columns={appointmentCols} actions={canUpdate ? (r => {
+      const isPending = String(r.status).toLowerCase() === 'pending';
+      const isFull = Number(r.booked_count || 0) >= Number(r.slot_capacity || 0);
+      return <div className="row-actions">
+        {isPending && (isFull ? <><span className="error-box">Slot full — cannot accept</span><button className="danger" onClick={() => act(r.appointment_id,'Cancelled')}>Decline</button></> : <><button onClick={() => act(r.appointment_id,'Accepted')}>Accept</button><button className="danger" onClick={() => act(r.appointment_id,'Cancelled')}>Decline</button></>)}
+      </div>;
+    }) : undefined} />} />
   </Section>;
 }
 
@@ -1058,7 +1143,7 @@ function StaffLabRequests() {
 
 function LabScheduleModal({ row, error, onClose, onSave }) {
   const [form,setForm]=useState({ status: row.status === 'Pending' ? 'Accepted' : row.status, staff_id: row.staff_id, scheduled_date: row.scheduled_date || '', scheduled_time: row.scheduled_time ? String(row.scheduled_time).slice(0,5) : '', result: row.result || '' });
-  return <Modal title={`Lab request #${row.request_id}`}><form className="modal-form" onSubmit={async e => {e.preventDefault(); await onSave(form)}}><div className="info" style={{marginBottom:'15px'}}><span>Patient · Test</span><b>{row.patient_name || 'Legacy request'} · {row.test_name}</b></div><div className="modal-grid"><label className="field"><span>Status</span><select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}>{['Accepted','Scheduled','Completed','Rejected'].map(x=><option key={x}>{x}</option>)}</select></label><Field label="Scheduled date" type="date" value={form.scheduled_date} setValue={v=>setForm({...form,scheduled_date:v})}/><Field label="Scheduled time" type="time" value={form.scheduled_time} setValue={v=>setForm({...form,scheduled_time:v})}/><Field label="Result" value={form.result} setValue={v=>setForm({...form,result:v})}/></div>{error&&<div className="error-box">{error}</div>}<div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="primary-btn">Save schedule</button></div></form></Modal>;
+  return <Modal title={`Lab request #${row.request_id}`}><form className="modal-form" onSubmit={async e => {e.preventDefault(); await onSave(form)}}><div className="info" style={{marginBottom:'15px'}}><span>Patient · Test</span><b>{row.patient_name || 'Legacy request'} · {row.test_name}</b></div><div className="modal-grid"><label className="field"><span>Status</span><select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}>{['Accepted','Scheduled','Completed','Rejected'].map(x=><option key={x}>{x}</option>)}</select></label><Field label="Scheduled date" type="date" value={form.scheduled_date} setValue={v=>setForm({...form,scheduled_date:v})}/><Field label="Scheduled time" type="time" value={form.scheduled_time} setValue={v=>setForm({...form,scheduled_time:v})}/><Field label="Result" value={form.result} setValue={v=>setForm({...form,result:v})}/></div><TransientMessage message={error} /><div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="primary-btn">Save schedule</button></div></form></Modal>;
 }
 
 function StaffBilling() {
@@ -1068,16 +1153,157 @@ function StaffBilling() {
   const update = async payload => { try { await api.put(`/bills/${editing.bill_id}`, payload); setEditing(null); setRefresh(x=>x+1); } catch(e){setError(e.message)} };
   return <><Section title="Billing" subtitle="Billing staff control payments and non-clinical charges. Doctors do not edit bills."><DataState state={state} render={rows=><Table rows={rows} columns={billCols} actions={r=><div className="row-actions"><button onClick={()=>setEditing(r)}>Update payment</button></div>} />}/></Section>{editing&&<BillPaymentModal row={editing} error={error} onClose={()=>{setEditing(null);setError('')}} onSave={update}/>}</>;
 }
-function BillPaymentModal({row,error,onClose,onSave}) { const [form,setForm]=useState({payment_status:row.payment_status||'Pending',payment_method:row.payment_method||'',payment_date:row.payment_date||''}); return <Modal title={`Bill #${row.bill_id}`}><form className="modal-form" onSubmit={async e=>{e.preventDefault();await onSave(form)}}><div className="info" style={{marginBottom:'15px'}}><span>Patient · Amount</span><b>{row.patient_name} · {money(row.total_amount)}</b></div><div className="modal-grid"><label className="field"><span>Payment status</span><select value={form.payment_status} onChange={e=>setForm({...form,payment_status:e.target.value})}>{['Pending','Paid','Partial','Completed'].map(x=><option key={x}>{x}</option>)}</select></label><Field label="Payment method" value={form.payment_method} setValue={v=>setForm({...form,payment_method:v})}/><Field label="Payment date" type="date" value={form.payment_date} setValue={v=>setForm({...form,payment_date:v})}/></div>{error&&<div className="error-box">{error}</div>}<div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="primary-btn">Save</button></div></form></Modal>; }
+function BillPaymentModal({row,error,onClose,onSave}) { const [form,setForm]=useState({payment_status:row.payment_status||'Pending',payment_method:row.payment_method||'',payment_date:row.payment_date||''}); return <Modal title={`Bill #${row.bill_id}`}><form className="modal-form" onSubmit={async e=>{e.preventDefault();await onSave(form)}}><div className="info" style={{marginBottom:'15px'}}><span>Patient · Amount</span><b>{row.patient_name} · {money(row.total_amount)}</b></div><div className="modal-grid"><label className="field"><span>Payment status</span><select value={form.payment_status} onChange={e=>setForm({...form,payment_status:e.target.value})}>{['Pending','Paid','Partial','Completed'].map(x=><option key={x}>{x}</option>)}</select></label><Field label="Payment method" value={form.payment_method} setValue={v=>setForm({...form,payment_method:v})}/><Field label="Payment date" type="date" value={form.payment_date} setValue={v=>setForm({...form,payment_date:v})}/></div><TransientMessage message={error} /><div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="primary-btn">Save</button></div></form></Modal>; }
 
+function StaffBedAssignments() {
+  const [refresh, setRefresh] = useState(0);
+  const state = useFetch('/admin-data/bed-assignments', true, refresh);
+  const [editing, setEditing] = useState(null);
+  const [error, setError] = useState('');
+  const save = async status => {
+    setError('');
+    try {
+      await api.put(`/admin-data/bed-assignments/${editing.bed_assignment_id}`, { status });
+      setEditing(null);
+      setRefresh(x => x + 1);
+    } catch (e) { setError(e.message || 'Failed to update bed status.'); }
+  };
+  return <>
+    <Section title="Bed assignments" subtitle="Update a patient's bed status as they are admitted, discharged, or an admission is cancelled.">
+      <DataState state={state} render={rows => <Table rows={rows} columns={bedCols} actions={r => <div className="row-actions"><button onClick={() => { setEditing(r); setError(''); }}>Update status</button></div>} />} />
+    </Section>
+    {editing && <BedStatusModal row={editing} error={error} onClose={() => { setEditing(null); setError(''); }} onSave={save} />}
+  </>;
+}
+function BedStatusModal({ row, error, onClose, onSave }) {
+  const [status, setStatus] = useState(row.status || 'ADMITTED');
+  return <Modal title={`Bed assignment #${row.bed_assignment_id}`}>
+    <form className="modal-form" onSubmit={e => { e.preventDefault(); onSave(status); }}>
+      <div className="info" style={{ marginBottom: '15px' }}><span>Patient · Ward</span><b>{row.patient_name} · {row.ward_name}</b></div>
+      <div className="modal-grid">
+        <label className="field"><span>Status</span>
+          <select value={status} onChange={e => setStatus(e.target.value)}>
+            {BED_STATUS_OPTIONS.map(x => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
+      </div>
+      <TransientMessage message={error} />
+      <div className="modal-actions"><button type="button" className="outline-btn" onClick={onClose}>Cancel</button><button className="primary-btn">Save status</button></div>
+    </form>
+  </Modal>;
+}
+
+
+function StaffOperationsOverview({ session }) {
+  const subtype = getStaffSubtype(session);
+  const statsState = useFetch('/dashboard-stats');
+  // Ambulance and pharmacy staff have no permission on /appointments, so do not
+  // request it for them (it would only show a Forbidden error after sign-in).
+  const canSeeAppointments = !['ambulance staff', 'pharmacy staff'].includes(subtype);
+  const appointmentState = useFetch('/appointments', canSeeAppointments);
+  const stats = statsState.data || { patients: 0, doctors: 0, appointments: 0, bills: 0, labRequests: 0, todayAppointments: 0, todayPendingAppointments: 0, todayRevenue: 0 };
+  const appointments = appointmentState.data || [];
+  const todayKey = stats.todayDate || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
+  const dateKey = r => String(r?.appointment_date || '').slice(0, 10);
+  const today = appointments.filter(r => dateKey(r) === todayKey);
+  const pending = today.filter(r => ['pending','accepted','scheduled'].includes(String(r.status || '').toLowerCase())).length;
+
+  const focus = {
+    'pharmacy staff': ['Pharmacy operations', 'Review prescriptions and keep medicine inventory up to date.', 'prescriptions'],
+    'lab staff': ['Laboratory queue', 'Process pending lab requests and update scheduled tests and results.', 'lab'],
+    'lab technician': ['Laboratory queue', 'Process pending lab requests and update scheduled tests and results.', 'lab'],
+    'billing staff': ['Billing desk', 'Review outstanding bills and record payment updates.', 'bills'],
+    'front desk staff': ['Front desk', 'Review today’s appointments and patient requests.', 'appointments'],
+    'reception staff': ['Reception desk', 'Coordinate appointment requests and patient flow.', 'appointments'],
+    'receptionist': ['Reception desk', 'Coordinate appointment requests and patient flow.', 'appointments'],
+    'admission staff': ['Admission desk', 'Review patients, appointments and ward availability.', 'wards'],
+    'nursing staff': ['Nursing operations', 'Review appointments, records, laboratory work and surgeries.', 'appointments'],
+    'nurse': ['Nursing operations', 'Review appointments, records, laboratory work and surgeries.', 'appointments'],
+    'ward staff': ['Ward operations', 'Track ward bed availability and update patient bed status.', 'beds'],
+    'ambulance staff': ['Ambulance operations', 'Monitor fleet availability and incoming ambulance bookings.', 'ambulance-bookings'],
+    'hr': ['HR operations', 'Manage staff accounts while monitoring hospital activity.', 'staff-management'],
+    'hr staff': ['HR operations', 'Manage staff accounts while monitoring hospital activity.', 'staff-management'],
+    'hr manager': ['HR operations', 'Manage staff accounts while monitoring hospital activity.', 'staff-management']
+  }[subtype] || ['Staff operations', 'Use your role-specific workspace to handle today’s hospital work.', 'patients'];
+
+  return <div className="stack">
+    {statsState.error && <div className="error-box">Dashboard statistics could not be loaded: {statsState.error}</div>}
+    {canSeeAppointments && appointmentState.error && <div className="error-box">Today’s appointments could not be loaded: {appointmentState.error}</div>}
+    <Banner title={`${focus[0]}`} text={focus[1]} tag={`${String(subtype).toUpperCase()} WORKSPACE`} />
+    <div className="stats-grid six">
+      <Stat icon="♙" label="Patients" value={stats.patients || 0} />
+      <Stat icon="✚" label="Doctors" value={stats.doctors || 0} />
+      <Stat icon="◷" label="Today visits" value={today.length} />
+      <Stat icon="!" label="Pending today" value={pending} />
+      {subtype === 'lab staff' || subtype === 'lab technician' ? <Stat icon="⌁" label="Lab requests" value={stats.labRequests || 0} /> : <Stat icon="৳" label="Bills" value={stats.bills || 0} />}
+      <Stat icon="৳" label="Today revenue" value={money(stats.todayRevenue || 0)} />
+    </div>
+    <div className="admin-alerts">
+      <div><b>Primary work area</b><span>{focus[1]}</span></div>
+      <div><b>Quick action</b><button className="text-btn" onClick={() => window.dispatchEvent(new CustomEvent('healix:navigate', { detail: focus[2] }))}>Open {LABELS[focus[2]] || 'workspace'} →</button></div>
+    </div>
+    {canSeeAppointments && <Section title="Today’s appointment activity" subtitle="This operational overview is different from the Patients page: it focuses on workload and actions rather than the patient directory." action={<span className="record-count">{today.length} today</span>}>
+      <Table rows={today.slice(-8).reverse()} columns={appointmentCols} />
+    </Section>}
+  </div>;
+}
 
 function RoleOverview({ role, session }) {
-  const stats = useFetch('/dashboard-stats').data || { patients: 0, doctors: 0, appointments: 0, bills: 0, labRequests: 0 };
+  const statsState = useFetch('/dashboard-stats');
+  const stats = statsState.data || { patients: 0, doctors: 0, appointments: 0, bills: 0, labRequests: 0, todayPendingAppointments: 0, todayAppointments: 0, todayRevenue: 0 };
   const scopedAppointmentsEndpoint = role === 'doctor' ? `/doctors/${session.user.doctor_id}/appointments` : '/appointments';
-  const a = useFetch(scopedAppointmentsEndpoint).data || [];
+  const appointmentState = useFetch(scopedAppointmentsEndpoint);
+  const a = appointmentState.data || [];
+
+  // The doctor's dashboard must be scoped to THIS doctor and to the actual
+  // calendar date. Do not use the hospital-wide /dashboard-stats pending count.
+  // "Pending today" means today's appointments that are not yet completed or
+  // cancelled/no-show, including requests still waiting for staff approval.
+  // Use the hospital timezone (Bangladesh) for 'today' so the dashboard
+  // does not disagree with PostgreSQL or the hospital's local calendar date.
+  const todayKey = stats.todayDate || (() => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Dhaka',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date());
+    const get = type => parts.find(p => p.type === type)?.value || '';
+    return `${get('year')}-${get('month')}-${get('day')}`;
+  })();
+  const appointmentDateKey = r => {
+    const raw = String(r?.appointment_date || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return '';
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Dhaka',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(d);
+    const get = type => parts.find(p => p.type === type)?.value || '';
+    return `${get('year')}-${get('month')}-${get('day')}`;
+  };
+  const doctorToday = role === 'doctor'
+    ? a.filter(r => appointmentDateKey(r) === todayKey)
+    : [];
+  const doctorPendingToday = doctorToday.filter(r =>
+    ['pending','accepted','scheduled'].includes(String(r.status || '').trim().toLowerCase())
+  ).length;
+  const doctorTodayTotal = doctorToday.length;
+
+  const pendingToday = role === 'doctor'
+    ? doctorPendingToday
+    : (stats.todayPendingAppointments || 0);
+  const todayTotal = role === 'doctor'
+    ? doctorTodayTotal
+    : (stats.todayAppointments || 0);
 
   return (
     <>
+      {statsState.error && <div className="error-box" style={{marginBottom: '16px'}}>Dashboard statistics could not be loaded: {statsState.error}</div>}
+      {appointmentState.error && role === 'doctor' && <div className="error-box" style={{marginBottom: '16px'}}>Today's doctor appointments could not be loaded: {appointmentState.error}</div>}
       <Banner title={role === 'doctor' ? `Good day, Dr. ${session.user.doctor_name}` : 'Hospital operations at a glance'} text={role === 'doctor' ? 'Manage your appointments, patients and procedures from one workspace.' : 'Coordinate patients, appointments, laboratory work and billing from one workspace.'} tag={role === 'doctor' ? 'CLINICIAN WORKSPACE' : 'OPERATIONS WORKSPACE'} />
       <div className="stats-grid six">
         <Stat icon="♙" label="Patients" value={stats.patients} />
@@ -1085,10 +1311,10 @@ function RoleOverview({ role, session }) {
         <Stat icon="◷" label="Appointments" value={stats.appointments} />
         <Stat icon="৳" label="Bills" value={stats.bills} />
         {role === 'staff' && <Stat icon="⌁" label="Lab requests" value={stats.labRequests} />}
-        <Stat icon="!" label="Pending today" value={stats.todayPendingAppointments || 0} />
+        <Stat icon="!" label="Pending today" value={pendingToday} />
       </div>
       <div className="admin-alerts">
-        <div><b>Today's appointments</b><span>{stats.todayAppointments || 0} appointment(s) scheduled for today.</span></div>
+        <div><b>Today's appointments</b><span>{todayTotal} appointment(s) scheduled for today.</span></div>
         <div><b>Today's revenue</b><span>{money(stats.todayRevenue || 0)} recorded from paid bills today.</span></div>
       </div>
       <Section title="Recent appointments">
@@ -1123,13 +1349,82 @@ function OperationsReports() {
   </div>;
 }
 
+function SurgeryList({ title, endpoint, canComplete = false }) {
+  const [refresh, setRefresh] = useState(0);
+  const [msg, setMsg] = useState('');
+  const state = useFetch(endpoint, true, refresh);
+
+  const complete = async row => {
+    if (!window.confirm(`Mark surgery #${row.surgery_id} as completed?`)) return;
+    setMsg('');
+    try {
+      const result = await api.post(`/surgeries/${row.surgery_id}/complete`, {});
+      setMsg(result.message || 'Surgery completed successfully.');
+      setRefresh(x => x + 1);
+    } catch (e) {
+      setMsg(e.message || 'Failed to complete surgery.');
+    }
+  };
+
+  return <Section title={title} action={<span className="record-count">{state.data?.length || 0} records</span>}>
+    <TransientMessage message={msg} success={msg.toLowerCase().includes('success') || msg.toLowerCase().includes('completed')} />
+    <DataState state={state} render={rows => <Table rows={rows} columns={surgeryCols} actions={canComplete ? (r => {
+      const active = !['completed','cancelled'].includes(String(r.status || '').toLowerCase());
+      return active ? <button onClick={() => complete(r)}>Complete surgery</button> : <span>{String(r.status || '—')}</span>;
+    }) : undefined} />} />
+  </Section>;
+}
+
+function AdminSurgeryManagement() {
+  const [refresh, setRefresh] = useState(0);
+  const [editing, setEditing] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState('');
+  const state = useFetch('/surgeries', true, refresh);
+
+  const save = async payload => {
+    setError('');
+    try {
+      if (editing) await api.put(`/surgeries/${editing.id}`, payload);
+      else await api.post('/surgeries', payload);
+      setEditing(null); setAdding(false); setRefresh(x => x + 1);
+    } catch (e) { setError(e.message || 'Failed to save surgery.'); }
+  };
+
+  const remove = async id => {
+    if (!window.confirm('Delete this surgery record?')) return;
+    try { await api.del(`/surgeries/${id}`); setRefresh(x => x + 1); }
+    catch (e) { setError(e.message || 'Failed to delete surgery.'); }
+  };
+
+  const complete = async row => {
+    if (!window.confirm(`Mark surgery #${row.surgery_id} as completed?`)) return;
+    try { await api.post(`/surgeries/${row.surgery_id}/complete`, {}); setRefresh(x => x + 1); setError('Surgery completed successfully.'); }
+    catch (e) { setError(e.message || 'Failed to complete surgery.'); }
+  };
+
+  const config = ADMIN_CONFIG.surgeries;
+  return <>
+    <Section title="Surgeries" action={<div className="section-actions"><span>{state.data?.length || 0} records</span><button className="primary-btn small" onClick={() => {setEditing(null);setAdding(true);}}>+ Add</button></div>}>
+      <TransientMessage message={error} success={error.toLowerCase().includes('success')} />
+      <DataState state={state} render={rows => <Table rows={rows} columns={surgeryCols} actions={r => <div className="row-actions">
+        <button onClick={() => setEditing({id:getId(r), row:r})}>Edit</button>
+        {!['completed','cancelled'].includes(String(r.status || '').toLowerCase()) && <button onClick={() => complete(r)}>Complete surgery</button>}
+        <button className="danger" onClick={() => remove(getId(r))}>Delete</button>
+      </div>} />} />
+    </Section>
+    {(editing || adding) && <CrudModal config={config} initial={editing?.row} error={error} onClose={() => {setEditing(null);setAdding(false);setError('')}} onSave={save} />}
+  </>;
+}
+
 function AdminViews({ session, view }) {
   if (view === 'overview') return <AdminDashboard />;
   if (view === 'profile') return <ProfilePage session={session} />;
   if (view === 'reports') return <OperationsReports />;
   if (view === 'ambulances') return <AmbulanceFleetManagement />;
+  if (view === 'surgeries') return <AdminSurgeryManagement />;
   const cfg = ADMIN_CONFIG[view];
-  return cfg ? <AdminCrud config={cfg} /> : <AdminDashboard />;
+  return cfg ? <AdminCrud key={view} config={cfg} /> : <AdminDashboard />;
 }
 
 function AdminDashboard() {
@@ -1170,6 +1465,15 @@ function AdminCrud({ config }) {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
   const state = useFetch(config.endpoint, true, refresh);
+  // The first column of every admin table is that resource's real primary
+  // key (e.g. assignment_id for schedules, appointment_id for appointments).
+  // A row can carry OTHER foreign-key id fields too (a schedule row has both
+  // assignment_id AND doctor_id) -- the generic getId() guesser picks
+  // whichever id field it finds first in a fixed priority list, which is
+  // wrong whenever a row has more than one id-shaped field. Using the
+  // resource's own declared primary key removes the ambiguity entirely.
+  const idField = config.columns[0]?.key;
+  const rowId = row => idField ? row[idField] : getId(row);
 
   const save = async payload => {
     setError('');
@@ -1200,16 +1504,26 @@ function AdminCrud({ config }) {
   return (
     <>
       <Section title={config.title} action={<div className="section-actions"><span>{state.data?.length || 0} records</span><button className="primary-btn small" onClick={() => { setEditing(null); setAdding(true) }}>+ Add</button></div>}>
-        <DataState state={state} render={rows => <Table rows={rows} columns={config.columns} actions={(row) => <div className="row-actions"><button onClick={() => setEditing({ id: getId(row), row })}>Edit</button><button className="danger" onClick={() => remove(getId(row))}>Delete</button></div>} />} />
+        <DataState state={state} render={rows => <Table rows={rows} columns={config.columns} actions={(row) => <div className="row-actions"><button onClick={() => setEditing({ id: rowId(row), row })}>Edit</button><button className="danger" onClick={() => remove(rowId(row))}>Delete</button></div>} />} />
       </Section>
       {(adding || editing) && <CrudModal config={config} initial={editing?.row} error={error} onClose={() => { setAdding(false); setEditing(null); setError('') }} onSave={save} />} 
-      {error && !adding && !editing && <div className="error-box">{error}</div>}
+      {!adding && !editing && <TransientMessage message={error} />}
     </>
   );
 }
 
 function CrudModal({ config, initial, error, onClose, onSave }) {
-  const [form, setForm] = useState(() => initial ? stripId(initial) : {});
+  const [form, setForm] = useState(() => {
+    if (!initial) return {};
+    if (config.title === 'Doctors' || config.title === 'Doctor schedules') {
+      // Keep the id-shaped fields (doctor_id/room_id/slot_id for a schedule;
+      // the permanent schedule fields for a doctor) because they are also
+      // this resource's own EDITABLE form fields -- stripping them would
+      // reopen the Edit form with those selects blank.
+      return { ...initial };
+    }
+    return stripId(initial);
+  });
   const [busy, setBusy] = useState(false);
 
   return (
@@ -1230,14 +1544,36 @@ function CrudModal({ config, initial, error, onClose, onSave }) {
 function DynamicForm({ fields, value, setValue, error, onCancel, busy, onSubmit }) {
   const departments = useFetch('/departments', true).data || [];
   const specializations = useFetch('/specializations', true).data || [];
-  return <form className="modal-form" onSubmit={onSubmit}><div className="modal-grid">{fields.map(f => <SmartInput key={f[0]} spec={f} value={value[f[0]] ?? ''} setValue={v => setValue({ ...value, [f[0]]: v })} formValue={value} departments={departments} specializations={specializations} />)}</div>{error&&<div className="error-box">{error}</div>}<div className="modal-actions"><button type="button" className="outline-btn" onClick={onCancel}>Cancel</button><button className="primary-btn" disabled={busy}>{busy?'Saving…':'Save changes'}</button></div></form>;
+  return <form className="modal-form" onSubmit={onSubmit}><div className="modal-grid">{fields.map(f => <SmartInput key={f[0]} spec={f} value={value[f[0]] ?? ''} setValue={v => setValue({ ...value, [f[0]]: v })} formValue={value} departments={departments} specializations={specializations} />)}</div><TransientMessage message={error} /><div className="modal-actions"><button type="button" className="outline-btn" onClick={onCancel}>Cancel</button><button className="primary-btn" disabled={busy}>{busy?'Saving…':'Save changes'}</button></div></form>;
 }
 function SmartInput({ spec, value, setValue, formValue, departments, specializations }) {
   const [key,label,type='text',endpoint,idKey,labelKey] = spec;
-  const opts = useFetch(endpoint, Boolean(endpoint)).data || [];
+  // For type 'enum', `endpoint` holds a fixed options array rather than a
+  // URL to fetch, so it must never be passed to useFetch.
+  const opts = useFetch(endpoint, type === 'select' && Boolean(endpoint)).data || [];
+  const assignments = useFetch('/doctor-room-slots', type === 'select' && (key === 'room_id' || key === 'slot_id')).data || [];
   if (type === 'gender') return <SelectField label={label} value={value} setValue={setValue} options={GENDER_OPTIONS} placeholder="Select gender" />;
+  if (type === 'enum') return <SelectField label={label} value={value} setValue={setValue} options={endpoint} placeholder={`Select ${label.toLowerCase()}`} />;
   if (type === 'select') {
     let options = opts;
+
+    // When creating a doctor, only show room/slot combinations that are not
+    // already permanently assigned to another doctor. A current doctor's own
+    // assignment remains selectable while editing.
+    if (key === 'room_id' && formValue.slot_id) {
+      options = options.filter(room => !assignments.some(a =>
+        String(a.room_id) === String(room.room_id) &&
+        String(a.slot_id) === String(formValue.slot_id) &&
+        String(a.doctor_id) !== String(formValue.doctor_id || '')
+      ));
+    }
+    if (key === 'slot_id' && formValue.room_id) {
+      options = options.filter(slot => !assignments.some(a =>
+        String(a.room_id) === String(formValue.room_id) &&
+        String(a.slot_id) === String(slot.slot_id) &&
+        String(a.doctor_id) !== String(formValue.doctor_id || '')
+      ));
+    }
     if (key === 'specialization_id' && formValue.department_id) {
       const dept = departments.find(d => String(d.department_id) === String(formValue.department_id));
       if (dept) { const match = specializations.filter(sp => String(sp.specialization_name||'').trim().toLowerCase() === String(dept.department_name||'').trim().toLowerCase()); if (match.length) options = match; }
@@ -1394,6 +1730,18 @@ function Empty({ text = 'Nothing to show yet.' }) {
       <span>When information is available, it will appear here.</span>
     </div>
   );
+}
+
+function TransientMessage({ message, success = false, className = '' }) {
+  const [visible, setVisible] = useState(Boolean(message));
+  useEffect(() => {
+    if (!message) { setVisible(false); return; }
+    setVisible(true);
+    const timer = setTimeout(() => setVisible(false), 5000);
+    return () => clearTimeout(timer);
+  }, [message]);
+  if (!message || !visible) return null;
+  return <div className={`${success ? 'success-box' : 'error-box'} transient-message ${className}`}>{message}</div>;
 }
 
 function Loader() {

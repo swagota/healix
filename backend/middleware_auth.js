@@ -68,14 +68,14 @@ async function authenticate(req, res, next) {
 
   req.user = { id: Number(payload.sub), role: payload.role };
   if (req.user.role === 'staff') {
-    const staffResult = await pool.query('SELECT role FROM staff WHERE staff_id=$1', [req.user.id]);
-    req.user.staffSubtype = String(staffResult.rows[0]?.role || '').trim().toLowerCase();
+    const staffResult = await pool.query('SELECT role, staff_role FROM staff WHERE staff_id=$1', [req.user.id]);
+    req.user.staffSubtype = String(staffResult.rows[0]?.staff_role || '').trim().toLowerCase();
   }
   next();
 }
 
 const publicGetPaths = new Set([
-  '/', '/test-db', '/api/test-db', '/doctors', '/departments', '/specializations',
+  '/', '/doctors', '/departments', '/specializations',
   '/admin-data/specializations', '/lab-tests', '/facility-stats'
 ]);
 
@@ -88,9 +88,16 @@ function deny(res, message = 'Forbidden') {
 }
 
 const STAFF_ROLE_ALIASES = {
+  // Application role names
   'lab technician': 'lab staff',
   'nurse': 'nursing staff',
-  'receptionist': 'reception staff'
+  'receptionist': 'reception staff',
+
+  'lab_staff': 'lab staff',
+  'ward_staff': 'nursing staff',
+  'medicine_staff': 'pharmacy staff',
+  'ambulance_staff': 'ambulance staff',
+  'department_staff': 'general staff'
 };
 
 function staffSubtype(req) {
@@ -105,7 +112,7 @@ function staffCan(req, resource, method) {
       '/patients': ['GET','POST','PUT'], '/appointments': ['GET','POST','PUT'], '/doctors': ['GET'], '/dashboard-stats': ['GET']
     },
     'admission staff': {
-      '/patients': ['GET','POST','PUT'], '/appointments': ['GET','PUT'], '/doctors': ['GET'], '/wards': ['GET'], '/dashboard-stats': ['GET']
+      '/patients': ['GET','POST','PUT'], '/appointments': ['GET','PUT'], '/doctors': ['GET'], '/wards': ['GET'], '/bed-assignments': ['GET'], '/dashboard-stats': ['GET']
     },
     'billing staff': {
       '/patients': ['GET'], '/appointments': ['GET'], '/doctors': ['GET'], '/bills': ['GET','POST','PUT','DELETE'], '/dashboard-stats': ['GET']
@@ -120,7 +127,14 @@ function staffCan(req, resource, method) {
       '/patients': ['GET','POST','PUT'], '/appointments': ['GET','POST','PUT'], '/doctors': ['GET'], '/dashboard-stats': ['GET']
     },
     'nursing staff': {
-      '/patients': ['GET'], '/appointments': ['GET','PUT'], '/doctors': ['GET'], '/medical-records': ['GET'], '/lab-requests': ['GET'], '/lab-tests': ['GET'], '/surgeries': ['GET'], '/dashboard-stats': ['GET']
+      '/patients': ['GET'], '/appointments': ['GET','PUT'], '/doctors': ['GET'], '/medical-records': ['GET'], '/lab-requests': ['GET'], '/lab-tests': ['GET'], '/surgeries': ['GET'], '/wards': ['GET'], '/bed-assignments': ['GET','PUT'], '/dashboard-stats': ['GET']
+    },
+    // Ward Staff manage ward occupancy day to day: they need to see which
+    // wards have free beds and update a patient's bed status (admitted /
+    // discharged / cancelled). They are not clinical staff, so they do not
+    // get medical-records/lab/surgery access the way Nursing Staff does.
+    'ward staff': {
+      '/patients': ['GET'], '/appointments': ['GET'], '/doctors': ['GET'], '/wards': ['GET'], '/bed-assignments': ['GET','PUT'], '/dashboard-stats': ['GET']
     },
     'ambulance staff': { '/ambulances': ['GET','POST','PUT'], '/ambulance-bookings': ['GET','PUT'], '/patients': ['GET'], '/dashboard-stats': ['GET'] },
     'support staff': {
@@ -171,6 +185,32 @@ async function objectOwnerAllowed(req) {
     return role === 'doctor';
   }
 
+  // Patient-only responses to doctor visit recommendations. These endpoints
+  // are not nested under /patients/:id, so they need an explicit ownership
+  // check here; otherwise the generic authorization layer treats them as an
+  // unknown resource and returns 403 Forbidden.
+  if (path.startsWith('/lab-suggestions/') && path.endsWith('/respond')) {
+    if (role !== 'patient' || method !== 'POST') return false;
+    const suggestionId = Number(path.split('/').filter(Boolean)[1]);
+    if (!Number.isInteger(suggestionId)) return false;
+    const r = await pool.query(
+      'SELECT patient_id FROM visit_lab_suggestion WHERE suggestion_id=$1',
+      [suggestionId]
+    );
+    return r.rows.length > 0 && Number(r.rows[0].patient_id) === userId;
+  }
+
+  if (path.startsWith('/admission-suggestions/') && path.endsWith('/respond')) {
+    if (role !== 'patient' || method !== 'POST') return false;
+    const suggestionId = Number(path.split('/').filter(Boolean)[1]);
+    if (!Number.isInteger(suggestionId)) return false;
+    const r = await pool.query(
+      'SELECT patient_id FROM visit_admission_suggestion WHERE suggestion_id=$1',
+      [suggestionId]
+    );
+    return r.rows.length > 0 && Number(r.rows[0].patient_id) === userId;
+  }
+
   // Staff operate the shared laboratory request queue; patients use /patients/:id/lab-requests.
   if (path.startsWith('/lab-requests')) {
     return role === 'staff' && staffCan(req, '/lab-requests', method);
@@ -186,7 +226,10 @@ async function objectOwnerAllowed(req) {
       return r.rows.length > 0 && Number(r.rows[0].patient_id) === userId;
     }
     if (role === 'doctor') {
-      if (method === 'POST' && path.endsWith('/complete')) {
+      // Doctors may complete their own visits through either supported
+      // endpoint name. The frontend uses /complete-visit; /complete is kept
+      // as a backward-compatible route.
+      if (method === 'POST' && (path.endsWith('/complete') || path.endsWith('/complete-visit'))) {
         if (!Number.isInteger(id)) return false;
         const r = await pool.query(`SELECT drs.doctor_id FROM appointment a JOIN doctor_room_slot drs ON drs.assignment_id=a.assignment_id WHERE a.appointment_id=$1`, [id]);
         return r.rows.length > 0 && Number(r.rows[0].doctor_id) === userId;
@@ -265,10 +308,13 @@ async function objectOwnerAllowed(req) {
     const id = Number(path.split('/').filter(Boolean)[1]);
     if (!Number.isInteger(id)) return false;
     const r = await pool.query(`
-      SELECT COALESCE(a.patient_id, ab.patient_id) AS patient_id
+      SELECT COALESCE(a.patient_id, va.patient_id, ab.patient_id, lr.patient_id) AS patient_id
       FROM bill b
       LEFT JOIN appointment a ON a.appointment_id=b.appointment_id
+      LEFT JOIN visit_service_bill vsb ON vsb.bill_id=b.bill_id
+      LEFT JOIN appointment va ON va.appointment_id=vsb.appointment_id
       LEFT JOIN ambulance_booking ab ON ab.booking_id=b.ambulance_booking_id
+      LEFT JOIN lab_request lr ON lr.request_id=b.lab_request_id
       WHERE b.bill_id=$1
     `, [id]);
     return r.rows.length > 0 && Number(r.rows[0].patient_id) === userId;
@@ -278,12 +324,17 @@ async function objectOwnerAllowed(req) {
     if (role !== 'patient') return role === 'doctor' || (role === 'staff' && staffCan(req, '/bills', method));
     const parts = path.split('/').filter(Boolean);
     const id = Number(parts[1]);
-    if (!Number.isInteger(id)) return true;
+    // Patients must use the patient-owned bill collection (/patients/:id/bills)
+    // or a specific bill they own. Never expose the all-patient /bills collection.
+    if (!Number.isInteger(id)) return false;
     const r = await pool.query(`
-      SELECT COALESCE(a.patient_id, ab.patient_id) AS patient_id
+      SELECT COALESCE(a.patient_id, va.patient_id, ab.patient_id, lr.patient_id) AS patient_id
       FROM bill b
       LEFT JOIN appointment a ON a.appointment_id=b.appointment_id
+      LEFT JOIN visit_service_bill vsb ON vsb.bill_id=b.bill_id
+      LEFT JOIN appointment va ON va.appointment_id=vsb.appointment_id
       LEFT JOIN ambulance_booking ab ON ab.booking_id=b.ambulance_booking_id
+      LEFT JOIN lab_request lr ON lr.request_id=b.lab_request_id
       WHERE b.bill_id=$1
     `, [id]);
     return r.rows.length > 0 && Number(r.rows[0].patient_id) === userId;
@@ -305,10 +356,14 @@ async function objectOwnerAllowed(req) {
   }
 
   if (path.startsWith('/medicines')) {
+
+    if (role === 'doctor' && method === 'GET') return true;
     return role === 'staff' && staffCan(req, '/medicines', method);
   }
 
   if (path.startsWith('/lab-tests')) {
+
+    if (role === 'doctor' && method === 'GET') return true;
     return role === 'staff' && staffCan(req, '/lab-tests', method);
   }
 
@@ -319,14 +374,28 @@ async function objectOwnerAllowed(req) {
   if (path.startsWith('/surgeries')) {
     if (role === 'staff') return staffCan(req, '/surgeries', method);
     if (role === 'doctor') {
-      if (method === 'POST') return Number(req.body.doctor_id) === userId;
+
+      if (method === 'POST' && path.endsWith('/complete')) {
+        const id = Number(path.split('/').filter(Boolean)[1]);
+        if (!Number.isInteger(id)) return false;
+        const r = await pool.query(
+          'SELECT doctor_id FROM surgery WHERE surgery_id=$1',
+          [id]
+        );
+        return r.rows.length > 0 && Number(r.rows[0].doctor_id) === userId;
+      }
+      if (method === 'POST' && path === '/surgeries') {
+        return Number(req.body.doctor_id) === userId;
+      }
       const id = Number(path.split('/').filter(Boolean)[1]);
-      if (!Number.isInteger(id)) return true;
+      if (!Number.isInteger(id)) return false;
       const r = await pool.query('SELECT doctor_id FROM surgery WHERE surgery_id=$1', [id]);
-      return r.rows.length > 0 && Number(r.rows[0].doctor_id) === userId;
+      if (!r.rows.length || Number(r.rows[0].doctor_id) !== userId) return false;
+      return method === 'GET';
     }
     if (role === 'patient') {
-      if (method === 'POST') return Number(req.body.patient_id) === userId;
+
+      if (method !== 'GET') return false;
       const id = Number(path.split('/').filter(Boolean)[1]);
       if (!Number.isInteger(id)) return false;
       const r = await pool.query('SELECT patient_id FROM surgery WHERE surgery_id=$1', [id]);
@@ -359,15 +428,50 @@ async function authorize(req, res, next) {
   if (ownerDecision === true) return next();
   if (ownerDecision === false) return deny(res, 'You are not allowed to access this resource');
 
-  // Collections / CRUD permissions.
-  // Staff account management is delegated to designated HR/Senior staff.
-  // The database `staff.role` field is the staff subtype; the session role remains `staff`.
+  if (path.startsWith('/admin-data/medicines')) {
+    if (req.user.role !== 'staff') return deny(res);
+    const staffRole = staffSubtype(req);
+    if (staffRole === 'pharmacy staff' && ['GET', 'POST', 'PUT', 'DELETE'].includes(method)) {
+      return next();
+    }
+    return deny(res, 'Only Pharmacy Staff can manage medicines');
+  }
+
+
   if (path === '/staff' && ['GET', 'POST'].includes(method)) {
     if (req.user.role !== 'staff') return deny(res);
-    const result = await pool.query('SELECT role FROM staff WHERE staff_id=$1', [req.user.id]);
-    const staffRole = String(result.rows[0]?.role || '').trim().toLowerCase();
+
+    const staffRole = staffSubtype(req);
     const canManageStaff = ['hr', 'hr staff', 'hr manager', 'senior staff', 'staff manager', 'manager'].includes(staffRole);
-    return canManageStaff ? next() : deny(res, 'Only HR or Senior Staff can manage staff accounts');
+
+    return canManageStaff
+      ? next()
+      : deny(res, 'Only HR, HR Staff, HR Manager or other designated staff managers can manage staff accounts');
+  }
+
+
+  if (path.startsWith('/admin-data/')) {
+    const resource = path.split('/').filter(Boolean)[1];
+
+    if (resource === 'staff') {
+      if (req.user.role !== 'staff') return deny(res);
+      const staffRole = staffSubtype(req);
+      const canManageStaff = ['hr', 'hr staff', 'hr manager', 'senior staff', 'staff manager', 'manager'].includes(staffRole);
+      return canManageStaff
+        ? next()
+        : deny(res, 'Only HR, HR Staff, HR Manager or other designated staff managers can manage staff accounts');
+    }
+
+    if (resource === 'wards') {
+      return (req.user.role === 'staff' && staffCan(req, '/wards', method)) ? next() : deny(res);
+    }
+
+    if (resource === 'bed-assignments') {
+      return (req.user.role === 'staff' && staffCan(req, '/bed-assignments', method)) ? next() : deny(res);
+    }
+
+
+    return deny(res);
   }
 
   const rules = {
